@@ -6,6 +6,7 @@ import { callableOptions } from "../config";
 import { runOperation } from "../data/dispatch";
 import { operations } from "../data/registry";
 import { getDb } from "../db";
+import { defaultNotifier } from "../notifications/push";
 import { guarded } from "../errors";
 
 /**
@@ -26,6 +27,7 @@ export const dataOp = onCall(callableOptions, (request) =>
       {
         db,
         actor,
+        notifier: defaultNotifier(),
         requireEmployeeAssetAcknowledgement: async (organizationId) => {
           const snapshot = await getFirestore()
             .collection("organization_settings")

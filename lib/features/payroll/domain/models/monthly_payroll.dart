@@ -14,6 +14,8 @@ class PayrollRecord {
     required this.overtimeHours,
     this.approvedOvertimeHours = 0,
     required this.overtimePay,
+    this.dayBasedPay = 0,
+    this.hourBasedPay = 0,
     required this.basePay,
     required this.grossPay,
     this.paidLeaveDays = 0,
@@ -50,7 +52,18 @@ class PayrollRecord {
   /// The approved part of [overtimeHours]; only this is paid.
   final double approvedOvertimeHours;
   final double overtimePay;
+
+  /// What the month earns counting whole attended days (leave included).
+  final double dayBasedPay;
+
+  /// What the month earns counting attended hours (leave included).
+  final double hourBasedPay;
+
+  /// [dayBasedPay] or [hourBasedPay], whichever the organization's basis
+  /// selects.
   final double basePay;
+
+  /// [basePay] plus the overtime pay.
   final double grossPay;
 
   factory PayrollRecord.fromJson(Map<String, dynamic> json) {
@@ -75,6 +88,8 @@ class PayrollRecord {
       overtimeHours: _number(calculation['overtimeHours']),
       approvedOvertimeHours: _number(calculation['approvedOvertimeHours']),
       overtimePay: _number(calculation['overtimePay']),
+      dayBasedPay: _number(calculation['dayBasedPay']),
+      hourBasedPay: _number(calculation['hourBasedPay']),
       basePay: _number(calculation['basePay']),
       grossPay: _number(calculation['grossPay']),
     );
@@ -128,6 +143,8 @@ class PayrollSummary {
     required this.overtimeHours,
     this.approvedOvertimeHours = 0,
     required this.overtimePay,
+    this.dayBasedPay = 0,
+    this.hourBasedPay = 0,
     required this.basePay,
     required this.grossPay,
     this.paidLeaveDays = 0,
@@ -150,7 +167,18 @@ class PayrollSummary {
   /// The approved part of [overtimeHours]; only this is paid.
   final double approvedOvertimeHours;
   final double overtimePay;
+
+  /// What the month earns counting whole attended days (leave included).
+  final double dayBasedPay;
+
+  /// What the month earns counting attended hours (leave included).
+  final double hourBasedPay;
+
+  /// [dayBasedPay] or [hourBasedPay], whichever the organization's basis
+  /// selects.
   final double basePay;
+
+  /// [basePay] plus the overtime pay.
   final double grossPay;
 
   factory PayrollSummary.fromJson(Map<String, dynamic> json) => PayrollSummary(
@@ -167,6 +195,8 @@ class PayrollSummary {
     overtimeHours: _number(json['overtimeHours']),
     approvedOvertimeHours: _number(json['approvedOvertimeHours']),
     overtimePay: _number(json['overtimePay']),
+    dayBasedPay: _number(json['dayBasedPay']),
+    hourBasedPay: _number(json['hourBasedPay']),
     basePay: _number(json['basePay']),
     grossPay: _number(json['grossPay']),
   );

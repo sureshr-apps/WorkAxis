@@ -35,9 +35,12 @@ class MockPayrollRepository implements PayrollRepository {
       // 3.5 h worked beyond the schedule, 2 h approved: only those are paid.
       overtimeHours: 3.5,
       approvedOvertimeHours: 2,
-      overtimePay: 245.28,
-      basePay: 24038.46,
-      grossPay: 24283.74,
+      overtimePay: 240.38,
+      // 25,000 a month: by days 25 of 26, by hours 196 of 208.
+      dayBasedPay: 24038.46,
+      hourBasedPay: 23557.69,
+      basePay: 23557.69,
+      grossPay: 23798.07,
     );
 
     final sample = record(
@@ -59,6 +62,8 @@ class MockPayrollRepository implements PayrollRepository {
       overtimeHours: sample.overtimeHours,
       approvedOvertimeHours: sample.approvedOvertimeHours,
       overtimePay: sample.overtimePay,
+      dayBasedPay: sample.dayBasedPay,
+      hourBasedPay: sample.hourBasedPay,
       basePay: sample.basePay,
       grossPay: sample.grossPay,
     );

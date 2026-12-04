@@ -107,12 +107,19 @@ class PayrollExportService {
             ),
             pw.Divider(height: 32),
             _pdfRow(
-              'Base pay',
+              payBasis == 'workdays'
+                  ? 'Base pay (day-wise)'
+                  : 'Base pay (hour-wise)',
               PayrollExportRows.money(record.basePay),
               bold: true,
             ),
             _pdfRow(
-              'Gross pay',
+              'Overtime pay',
+              PayrollExportRows.money(record.overtimePay),
+              bold: true,
+            ),
+            _pdfRow(
+              'Total (base pay + overtime pay)',
               PayrollExportRows.money(record.grossPay),
               bold: true,
             ),

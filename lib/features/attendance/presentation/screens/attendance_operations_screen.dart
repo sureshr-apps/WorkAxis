@@ -24,6 +24,7 @@ import 'package:workaxis/features/attendance/presentation/screens/widgets/attend
 import 'package:workaxis/features/attendance/presentation/screens/widgets/attendance_exceptions_section.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/attendance_records_sliver.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/location_alerts/presentation/widgets/location_alerts_section.dart';
 
 class AttendanceOperationsScreen extends StatefulWidget {
   const AttendanceOperationsScreen({super.key});
@@ -217,6 +218,15 @@ class _AttendanceOperationsScreenState
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.lg),
             child: AttendanceExceptionsSection(
+              access: access,
+              activeBranchId: isManager ? branchId : null,
+              onDecided: _load,
+            ),
+          ),
+        if (canReview && access != null && (!isManager || branchId != null))
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.lg),
+            child: LocationAlertsSection(
               access: access,
               activeBranchId: isManager ? branchId : null,
               onDecided: _load,

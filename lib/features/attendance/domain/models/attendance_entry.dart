@@ -56,6 +56,8 @@ class AttendanceEntry {
     this.correctionStatus = CorrectionStatus.none,
     this.correctionId,
     this.source,
+    this.unauthorizedOutsideSeconds = 0,
+    this.outsideAlertCount = 0,
   });
 
   final String id;
@@ -105,6 +107,13 @@ class AttendanceEntry {
   /// `off-site-work`); null for older entries.
   final String? source;
 
+  /// Seconds the employee spent outside the branch during this session in
+  /// closed outside periods a manager has not authorized (server-maintained).
+  final int unauthorizedOutsideSeconds;
+
+  /// How many such periods make up [unauthorizedOutsideSeconds].
+  final int outsideAlertCount;
+
   /// Whether the session is still open (checked in, not checked out or closed).
   bool get isOpen =>
       checkInAt != null && checkOutAt == null && sessionClosedAt == null;
@@ -151,6 +160,8 @@ class AttendanceEntry {
     correctionStatus: correctionStatus ?? this.correctionStatus,
     correctionId: correctionId ?? this.correctionId,
     source: source,
+    unauthorizedOutsideSeconds: unauthorizedOutsideSeconds,
+    outsideAlertCount: outsideAlertCount,
   );
 }
 

@@ -78,6 +78,11 @@ class FirestoreSettingsRepository implements SettingsRepository {
         'checkoutReminderMinutes': settings.checkoutReminderMinutes,
         'overtimeReviewMinutes': settings.overtimeReviewMinutes,
         'maxSessionHours': settings.maxSessionHours,
+        'trackLocationDuringShift': settings.trackLocationDuringShift,
+        'locationWarningMinutes': settings.locationWarningMinutes,
+        'locationAlertMinutes': settings.locationAlertMinutes,
+        'countTrackingGapsAsUnauthorized':
+            settings.countTrackingGapsAsUnauthorized,
         'operationsEmail': _blankToNull(settings.operationsEmail),
         'emergencyPhone': _blankToNull(settings.emergencyPhone),
         'updatedBy': access.user.id,
@@ -162,6 +167,18 @@ class FirestoreSettingsRepository implements SettingsRepository {
           d.overtimeReviewMinutes,
       maxSessionHours:
           (data['maxSessionHours'] as num?)?.toInt() ?? d.maxSessionHours,
+      trackLocationDuringShift:
+          data['trackLocationDuringShift'] as bool? ??
+          d.trackLocationDuringShift,
+      locationWarningMinutes:
+          (data['locationWarningMinutes'] as num?)?.toInt() ??
+          d.locationWarningMinutes,
+      locationAlertMinutes:
+          (data['locationAlertMinutes'] as num?)?.toInt() ??
+          d.locationAlertMinutes,
+      countTrackingGapsAsUnauthorized:
+          data['countTrackingGapsAsUnauthorized'] as bool? ??
+          d.countTrackingGapsAsUnauthorized,
       operationsEmail: data['operationsEmail'] as String?,
       emergencyPhone: data['emergencyPhone'] as String?,
     );

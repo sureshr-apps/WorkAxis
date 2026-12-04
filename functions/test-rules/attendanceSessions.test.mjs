@@ -64,14 +64,14 @@ describe("attendance session sweep", () => {
   it("does nothing while the shift is still within its allowance", async () => {
     await seedOpenNightShift();
     const result = await sweepAttendanceSessions(firestore, ist("2026-11-24T08:59:00"));
-    assert.deepEqual(result, { flaggedOverdue: 0, flaggedLimit: 0 });
+    assert.deepEqual(result, { flaggedOverdue: 0, flaggedLimit: 0, openedGapAlerts: 0, sentReminders: 0 });
     assert.equal((await firestore.doc("attendance_entries/night").get()).get("checkoutStatus"), "none");
   });
 
   it("flags an overdue check-out but keeps the session open", async () => {
     await seedOpenNightShift();
     const result = await sweepAttendanceSessions(firestore, ist("2026-11-24T09:05:00"));
-    assert.deepEqual(result, { flaggedOverdue: 1, flaggedLimit: 0 });
+    assert.deepEqual(result, { flaggedOverdue: 1, flaggedLimit: 0, openedGapAlerts: 0, sentReminders: 0 });
     const entry = (await firestore.doc("attendance_entries/night").get()).data();
     assert.equal(entry.checkoutStatus, "overdue");
     assert.equal(entry.reviewStatus, "needsReview");
@@ -100,7 +100,7 @@ describe("attendance session sweep", () => {
     assert.equal(state.get("limitFlagged"), true);
     // Later runs neither flag it again nor mark it merely overdue.
     const again = await sweepAttendanceSessions(firestore, ist("2026-11-24T14:00:00"));
-    assert.deepEqual(again, { flaggedOverdue: 0, flaggedLimit: 0 });
+    assert.deepEqual(again, { flaggedOverdue: 0, flaggedLimit: 0, openedGapAlerts: 0, sentReminders: 0 });
     assert.equal((await firestore.doc("attendance_entries/night").get()).get("checkoutStatus"), "limitExceeded");
   });
 });

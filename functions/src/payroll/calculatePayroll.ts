@@ -79,7 +79,13 @@ export interface PayrollCalculation {
   /** The part of [overtimeHours] a manager approved; only this is paid. */
   approvedOvertimeHours: number;
   overtimePay: number;
+  /** What the month earns counting whole attended days (leave included). */
+  dayBasedPay: number;
+  /** What the month earns counting attended hours (leave included). */
+  hourBasedPay: number;
+  /** [dayBasedPay] or [hourBasedPay], whichever the organization's basis selects. */
   basePay: number;
+  /** [basePay] plus the approved overtime pay. */
   grossPay: number;
 }
 
@@ -171,7 +177,10 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
   let overtimeHours = 0;
   let approvedOvertimeHours = 0;
   let overtimePay = 0;
-  let basePay = 0;
+  // Both bases are worked out every time so a payslip can show each of them;
+  // the organization's basis only selects which one is paid.
+  let dayBasedPay = 0;
+  let hourBasedPay = 0;
 
   for (const day of scheduledDays) {
     const salary = day.salary ?? 0;
@@ -182,13 +191,10 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
     if (day.paidLeave) {
       // Covered by the allowance: paid as a full scheduled day.
       paidLeaveDays++;
-      if (input.basis === "hours") {
-        payableHours += day.scheduledHours;
-        basePay += salary * day.scheduledHours / scheduledHours;
-      } else {
-        payableWorkdays++;
-        basePay += salary / scheduledWorkdays;
-      }
+      payableHours += day.scheduledHours;
+      hourBasedPay += salary * day.scheduledHours / scheduledHours;
+      payableWorkdays++;
+      dayBasedPay += salary / scheduledWorkdays;
       continue;
     }
     const attendedHours = day.unpaidLeave ? 0 : day.actualHours;
@@ -205,12 +211,11 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
       continue;
     }
 
-    if (input.basis === "hours") {
-      payableHours += dayBaseHours;
-      basePay += salary * dayBaseHours / scheduledHours;
-    } else if (attendedDay) {
+    payableHours += dayBaseHours;
+    hourBasedPay += salary * dayBaseHours / scheduledHours;
+    if (attendedDay) {
       payableWorkdays++;
-      basePay += salary / scheduledWorkdays;
+      dayBasedPay += salary / scheduledWorkdays;
     }
 
     // Overtime is paid only once approved, and never beyond what was worked.
@@ -222,7 +227,9 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
     }
   }
 
-  basePay = roundCurrency(basePay);
+  dayBasedPay = roundCurrency(dayBasedPay);
+  hourBasedPay = roundCurrency(hourBasedPay);
+  const basePay = input.basis === "hours" ? hourBasedPay : dayBasedPay;
   overtimePay = roundCurrency(overtimePay);
   return {
     available: true,
@@ -238,6 +245,8 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
     overtimeHours: roundHours(overtimeHours),
     approvedOvertimeHours: roundHours(approvedOvertimeHours),
     overtimePay,
+    dayBasedPay,
+    hourBasedPay,
     basePay,
     grossPay: roundCurrency(basePay + overtimePay),
   };
@@ -263,6 +272,8 @@ function emptyCalculation(
     overtimeHours: 0,
     approvedOvertimeHours: 0,
     overtimePay: 0,
+    dayBasedPay: 0,
+    hourBasedPay: 0,
     basePay: 0,
     grossPay: 0,
   };

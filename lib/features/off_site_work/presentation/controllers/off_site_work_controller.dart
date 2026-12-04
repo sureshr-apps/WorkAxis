@@ -6,13 +6,17 @@ import 'package:workaxis/core/state/safe_notifier.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/off_site_work/domain/models/off_site_work_assignment.dart';
 import 'package:workaxis/features/off_site_work/domain/repositories/off_site_work_repository.dart';
+import 'package:workaxis/features/off_site_work/domain/services/off_site_progress_listener.dart';
 
 class OffSiteWorkController extends ChangeNotifier
     with SafeNotifier
     implements SessionScoped {
-  OffSiteWorkController({required this.repository});
+  OffSiteWorkController({required this.repository, this.progressListener});
 
   final OffSiteWorkRepository repository;
+
+  /// Told after each recorded milestone (e.g. to pause location tracking).
+  final OffSiteProgressListener? progressListener;
   final RequestGeneration _requests = RequestGeneration();
   int _scopeEpoch = 0;
   bool _isLoading = false;
@@ -127,7 +131,10 @@ class OffSiteWorkController extends ChangeNotifier
       note: note,
       evidenceLocalPaths: evidenceLocalPaths,
     ),
-    _replace,
+    (assignment) {
+      _replace(assignment);
+      progressListener?.onAssignmentChanged(assignment);
+    },
     fallback:
         'The milestone could not be saved. Check your location and retry.',
   );

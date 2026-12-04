@@ -12,6 +12,10 @@ abstract final class PayrollOvertimeLabels {
       '${approved.toStringAsFixed(decimals)} of '
       '${potential.toStringAsFixed(decimals)} h approved';
 
+  /// Overtime hours that are not paid because overtime pay is off.
+  static String potentialNotPaid(double potential) =>
+      '${potential.toStringAsFixed(2)} h potential · not paid (overtime is off)';
+
   /// KPI footer, e.g. `2.0 h potential · ₹245.29 paid`.
   static String potentialAndPaid(double potential, String paidAmount) =>
       '${potential.toStringAsFixed(1)} h potential · $paidAmount paid';

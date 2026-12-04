@@ -2,6 +2,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { resolveActor } from "../auth/actor";
 import { callableOptions } from "../config";
+import { locationTracking } from "../attendance/locationTracking";
 import { denied, guarded } from "../errors";
 
 const DEFAULT_GEOFENCE_RADIUS_METERS = 150;
@@ -20,7 +21,12 @@ export const getAttendanceSelfiePolicy = onCall(callableOptions, (request) =>
       .doc(actor.organizationId)
       .get();
     const configuredRadius = settings.get("geofenceRadiusMeters");
+    const tracking = locationTracking(settings.data());
     return {
+      trackLocationDuringShift: tracking.enabled,
+      locationWarningMinutes: tracking.warningMinutes,
+      locationAlertMinutes: tracking.alertMinutes,
+      trackingHeartbeatMinutes: tracking.heartbeatMinutes,
       requireAttendanceSelfie:
         settings.get("requireAttendanceSelfie") !== false,
       requireBranchManagerAttendance:

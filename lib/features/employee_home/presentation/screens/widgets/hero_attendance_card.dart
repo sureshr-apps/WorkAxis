@@ -14,6 +14,8 @@ import 'package:workaxis/features/employee_home/presentation/formatting/business
 import 'package:workaxis/features/employee_home/presentation/models/checkout_notice.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_notice_banner.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/hero_metric.dart';
+import 'package:workaxis/features/location_tracking/presentation/widgets/location_consent_host.dart';
+import 'package:workaxis/features/location_tracking/presentation/widgets/location_tracking_indicator.dart';
 
 /// Hero attendance card: shift, check-in/out telemetry, progress and the
 /// primary attendance action. Every value comes from [EmployeeHomeSummary].
@@ -313,6 +315,8 @@ class HeroAttendanceCard extends StatelessWidget {
               ],
             ),
           ],
+          const LocationTrackingIndicator(),
+          const LocationConsentHost(),
         ],
       ),
     );

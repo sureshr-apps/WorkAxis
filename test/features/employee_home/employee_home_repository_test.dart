@@ -369,6 +369,37 @@ void main() {
     );
 
     test(
+      'reads the shift location tracking settings from the policy',
+      () async {
+        callables.attendancePolicy
+          ..['trackLocationDuringShift'] = true
+          ..['locationWarningMinutes'] = 7
+          ..['locationAlertMinutes'] = 12;
+        final summary = await repo.getEmployeeHomeSummary(access: access);
+        expect(summary.trackLocationDuringShift, isTrue);
+        expect(summary.locationWarningMinutes, 7);
+        expect(summary.locationAlertMinutes, 12);
+      },
+    );
+
+    test('tracking is off by default, with 10 and 15 minutes', () async {
+      final policy = await repo.getAttendancePolicy(access: access);
+      expect(policy.trackLocationDuringShift, isFalse);
+      expect(policy.locationWarningMinutes, 10);
+      expect(policy.locationAlertMinutes, 15);
+    });
+
+    test('inconsistent tracking times fall back to the defaults', () async {
+      callables.attendancePolicy
+        ..['trackLocationDuringShift'] = true
+        ..['locationWarningMinutes'] = 20
+        ..['locationAlertMinutes'] = 5;
+      final policy = await repo.getAttendancePolicy(access: access);
+      expect(policy.locationWarningMinutes, 10);
+      expect(policy.locationAlertMinutes, 15);
+    });
+
+    test(
       'does not request location when organization GPS verification is off',
       () async {
         callables.attendancePolicy['requireGeolocation'] = false;

@@ -202,7 +202,39 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
         ? configuredRadius.round()
         : EmployeeAttendancePolicy.defaults.defaultGeofenceRadiusMeters;
 
+    int readMinutes(String key, int fallback) {
+      final value = response[key];
+      return value is num && value.isFinite && value > 0
+          ? value.round()
+          : fallback;
+    }
+
+    final warningMinutes = readMinutes(
+      'locationWarningMinutes',
+      EmployeeAttendancePolicy.defaultLocationWarningMinutes,
+    );
+    final alertMinutes = readMinutes(
+      'locationAlertMinutes',
+      EmployeeAttendancePolicy.defaultLocationAlertMinutes,
+    );
+    // The server guarantees alert > warning; fall back together if not.
+    final timesValid = alertMinutes > warningMinutes;
+
     return EmployeeAttendancePolicy(
+      trackingHeartbeatMinutes: readMinutes(
+        'trackingHeartbeatMinutes',
+        EmployeeAttendancePolicy.defaultTrackingHeartbeatMinutes,
+      ),
+      trackLocationDuringShift: readPolicyFlag(
+        'trackLocationDuringShift',
+        false,
+      ),
+      locationWarningMinutes: timesValid
+          ? warningMinutes
+          : EmployeeAttendancePolicy.defaultLocationWarningMinutes,
+      locationAlertMinutes: timesValid
+          ? alertMinutes
+          : EmployeeAttendancePolicy.defaultLocationAlertMinutes,
       requireAttendanceSelfie: requireSelfie,
       requireGeolocation: readPolicyFlag(
         'requireGeolocation',
@@ -496,6 +528,10 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
       isWithinGeofence: isWithinGeofence,
       requireGeolocation: policy.requireGeolocation,
       allowBreaks: policy.allowBreaks,
+      trackLocationDuringShift: policy.trackLocationDuringShift,
+      locationWarningMinutes: policy.locationWarningMinutes,
+      locationAlertMinutes: policy.locationAlertMinutes,
+      trackingHeartbeatMinutes: policy.trackingHeartbeatMinutes,
       pendingReturnsCount: returnCounts?.pending,
       approvedReturnsCount: returnCounts?.approved,
       monthlyDaysPresent: monthlyMetrics.present,

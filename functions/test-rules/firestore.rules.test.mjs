@@ -190,6 +190,51 @@ describe("attendance_corrections", () => {
   });
 });
 
+describe("location_alerts", () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      const alert = (over) => ({
+        organizationId: "o1", branchId: "b1", employeeId: "emp", employeeRole: "employee",
+        entryId: "e1", status: "open", authorization: "pending", ...over,
+      });
+      await setDoc(doc(d, "location_alerts/a1"), alert({}));
+      await setDoc(doc(d, "location_alerts/a2"), alert({ branchId: "b9", employeeId: "emp2" }));
+      await setDoc(doc(d, "location_alerts/a3"), alert({ employeeId: "bm9", employeeRole: "branchManager" }));
+    });
+  });
+
+  it("is readable by the employee, the org admin and branch managers of an employee's branch", async () => {
+    await assertSucceeds(getDoc(doc(db("emp"), "location_alerts/a1")));
+    await assertSucceeds(getDoc(doc(db("orgAdmin"), "location_alerts/a1")));
+    await assertSucceeds(getDoc(doc(db("bm"), "location_alerts/a1")));
+    await assertSucceeds(getDoc(doc(db("owner"), "location_alerts/a1")));
+    await assertFails(getDoc(doc(db("bm"), "location_alerts/a2"))); // another branch
+    await assertFails(getDoc(doc(db("emp"), "location_alerts/a2"))); // someone else's
+    await assertFails(getDoc(doc(db("orgAdmin2"), "location_alerts/a1")));
+    await assertFails(getDoc(doc(db("suspendedBm"), "location_alerts/a1")));
+  });
+
+  it("keeps a manager's own alerts from peer managers but not from the org admin", async () => {
+    await assertSucceeds(getDoc(doc(db("orgAdmin"), "location_alerts/a3")));
+    await assertFails(getDoc(doc(db("bm"), "location_alerts/a3")));
+    const queue = query(
+      collection(db("bm"), "location_alerts"),
+      where("organizationId", "==", "o1"),
+      where("branchId", "==", "b1"),
+      where("employeeRole", "==", "employee"),
+    );
+    const snapshot = await assertSucceeds(getDocs(queue));
+    assert.deepEqual(snapshot.docs.map((d) => d.id), ["a1"]);
+  });
+
+  it("is written only by the server", async () => {
+    await assertFails(setDoc(doc(db("emp"), "location_alerts/a9"), { employeeId: "emp", organizationId: "o1" }));
+    await assertFails(updateDoc(doc(db("orgAdmin"), "location_alerts/a1"), { authorization: "authorized" }));
+    await assertFails(deleteDoc(doc(db("orgAdmin"), "location_alerts/a1")));
+  });
+});
+
 describe("attendance_session_state", () => {
   it("is closed to every client", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -416,6 +461,27 @@ describe("settings", () => {
     await assertFails(setDoc(ref(), orgSettings({ updatedAt: Timestamp.fromDate(new Date(0)) })));
     await assertSucceeds(setDoc(ref(), orgSettings({ geofenceRadiusMeters: 10, gracePeriodMinutes: 120 })));
     await assertFails(deleteDoc(ref()));
+  });
+
+  it("organization settings: validates the location tracking settings", async () => {
+    const ref = () => doc(db("orgAdmin"), "organization_settings/o1");
+    const tracking = { trackLocationDuringShift: true, locationWarningMinutes: 10, locationAlertMinutes: 15 };
+    await assertSucceeds(setDoc(ref(), orgSettings(tracking)));
+    await assertSucceeds(setDoc(ref(), orgSettings({ trackLocationDuringShift: false })));
+    await assertSucceeds(setDoc(ref(), orgSettings({ ...tracking, countTrackingGapsAsUnauthorized: false })));
+    await assertFails(setDoc(ref(), orgSettings({ ...tracking, countTrackingGapsAsUnauthorized: "no" })));
+    for (const bad of [
+      { trackLocationDuringShift: "yes" },
+      { locationWarningMinutes: 0 },
+      { locationWarningMinutes: 121 },
+      { locationAlertMinutes: 1 },
+      { locationAlertMinutes: 241 },
+      { locationWarningMinutes: 15, locationAlertMinutes: 15 }, // the alert must come after the warning
+      { locationWarningMinutes: 20, locationAlertMinutes: 10 },
+      { locationAlertMinutes: 12.5 },
+    ]) {
+      await assertFails(setDoc(ref(), orgSettings({ ...tracking, ...bad })));
+    }
   });
 
   it("organization settings: validates the attendance session timing", async () => {

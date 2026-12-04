@@ -157,6 +157,23 @@
         { "fieldPath": "limitFlagged", "order": "ASCENDING" },
         { "fieldPath": "sessionExpiresAt", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "attendance_session_state",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "trackingExpected", "order": "ASCENDING" },
+        { "fieldPath": "gapFlagged", "order": "ASCENDING" },
+        { "fieldPath": "lastTrackedAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "attendance_session_state",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "reminderSent", "order": "ASCENDING" },
+        { "fieldPath": "checkoutReminderAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

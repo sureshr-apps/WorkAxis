@@ -41,6 +41,7 @@ class AttendanceCardItem extends StatelessWidget {
       checkoutState: summary.checkoutStateDisplay,
       overtimeLabel: summary.overtimeLabel,
       overtimeType: summary.overtimeChipType,
+      outsideLabel: summary.outsideLabel,
     );
     return Container(
       decoration: BoxDecoration(

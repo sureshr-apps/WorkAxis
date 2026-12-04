@@ -4,6 +4,7 @@ import 'package:workaxis/core/widgets/status_chip.dart';
 import 'package:workaxis/features/attendance/domain/models/attendance_day_summary.dart';
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/presentation/attendance_time_format.dart';
+import 'package:workaxis/features/attendance/presentation/outside_time_label.dart';
 
 /// How a check-out state is shown: a text label (never colour alone), the
 /// chip styling, an icon and an optional explanation.
@@ -25,6 +26,12 @@ class CheckoutStateDisplay {
 
 /// Shift, check-out and overtime display for one attendance session.
 extension AttendanceSessionPresentation on AttendanceEntry {
+  /// Unauthorized time outside the geofence in this session, null when none.
+  String? get outsideLabel => OutsideTimeLabel.format(
+    seconds: unauthorizedOutsideSeconds,
+    count: outsideAlertCount,
+  );
+
   /// The recorded check-out state; a corrected check-out counts as corrected
   /// even when the server left the status unset.
   CheckoutStatus get effectiveCheckoutStatus =>
@@ -193,6 +200,13 @@ extension AttendanceSessionPresentation on AttendanceEntry {
 
 /// The same display rolled up for an employee's day.
 extension AttendanceDaySummarySessionPresentation on AttendanceDaySummary {
+  /// e.g. `Outside the geofence (unauthorized): 55 min · 2 times`; null when
+  /// nothing is unauthorized.
+  String? get outsideLabel => OutsideTimeLabel.format(
+    seconds: unauthorizedOutsideSeconds,
+    count: outsideAlertCount,
+  );
+
   /// The most pressing check-out state among the sessions.
   CheckoutStateDisplay? get checkoutStateDisplay {
     CheckoutStateDisplay? worst;

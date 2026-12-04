@@ -11,6 +11,8 @@ export const ORGANIZATION_SCOPED_COLLECTIONS = [
   "attendance_entries",
   "attendance_corrections",
   "attendance_session_state",
+  "location_alerts",
+  "device_tokens",
   "group_attendance_batches",
   "kiosk_pairing_tokens",
   // Defensive: a no-op when the collection holds nothing for the org.

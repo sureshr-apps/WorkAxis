@@ -15,6 +15,7 @@ class AttendanceShiftStatusLines extends StatelessWidget {
     this.overtimeLabel,
     this.overtimeType = StatusType.neutral,
     this.correctionLabel,
+    this.outsideLabel,
     this.showDetail = false,
   });
 
@@ -24,6 +25,9 @@ class AttendanceShiftStatusLines extends StatelessWidget {
   final StatusType overtimeType;
   final String? correctionLabel;
 
+  /// Unauthorized time outside the geofence, shown as its own line.
+  final String? outsideLabel;
+
   /// Whether to explain the check-out state below the chips.
   final bool showDetail;
 
@@ -31,7 +35,8 @@ class AttendanceShiftStatusLines extends StatelessWidget {
       shiftWindow == null &&
       checkoutState == null &&
       overtimeLabel == null &&
-      correctionLabel == null;
+      correctionLabel == null &&
+      outsideLabel == null;
 
   @override
   Widget build(BuildContext context) {
@@ -73,28 +78,37 @@ class AttendanceShiftStatusLines extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           _IconLine(icon: state!.icon, text: detail),
         ],
+        if (outsideLabel != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          _IconLine(
+            icon: Icons.wrong_location_outlined,
+            text: outsideLabel!,
+            color: AppColors.statusUrgentText,
+          ),
+        ],
       ],
     );
   }
 }
 
 class _IconLine extends StatelessWidget {
-  const _IconLine({required this.icon, required this.text});
+  const _IconLine({required this.icon, required this.text, this.color});
 
   final IconData icon;
   final String text;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Icon(icon, size: 14, color: AppColors.secondary),
+      Icon(icon, size: 14, color: color ?? AppColors.secondary),
       const SizedBox(width: AppSpacing.xs),
       Expanded(
         child: Text(
           text,
           style: AppTypography.labelSmall.copyWith(
-            color: AppColors.onSurfaceVariant,
+            color: color ?? AppColors.onSurfaceVariant,
           ),
         ),
       ),

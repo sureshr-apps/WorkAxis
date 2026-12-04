@@ -259,6 +259,21 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Out-of-geofence alerts reported by the employee's phone and reviewed by
+    // managers through the dataOp callable (ReportLocationAlert,
+    // ReportLocationReturn, ReviewLocationAlert). A Branch Manager's own
+    // alerts are visible to Org Admins only, never to peer managers.
+    match /location_alerts/{alertId} {
+      allow read: if isActive() && (
+        isPlatform() ||
+        isOrgAdminOf(resource.data.organizationId) ||
+        (isBranchManagerOf(resource.data.organizationId, resource.data.branchId) &&
+          resource.data.employeeRole == 'employee') ||
+        resource.data.employeeId == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
     // ---------------------------------------------------------------
     // 4. Group attendance batches (immutable audit log)
     // ---------------------------------------------------------------
@@ -305,6 +320,8 @@ service cloud.firestore {
           'payCalculationBasis', 'overtimeEnabled',
           'earlyCheckInMinutes', 'checkoutReminderMinutes',
           'overtimeReviewMinutes', 'maxSessionHours',
+          'trackLocationDuringShift', 'locationWarningMinutes',
+          'locationAlertMinutes', 'countTrackingGapsAsUnauthorized',
           'operationsEmail', 'emergencyPhone', 'updatedBy', 'updatedAt'
         ]) &&
         hasRequiredFields([
@@ -332,6 +349,12 @@ service cloud.firestore {
         (!('checkoutReminderMinutes' in data) || isIntInRange(data.checkoutReminderMinutes, 0, 240)) &&
         (!('overtimeReviewMinutes' in data) || isIntInRange(data.overtimeReviewMinutes, 0, 720)) &&
         (!('maxSessionHours' in data) || isIntInRange(data.maxSessionHours, 8, 24)) &&
+        (!('trackLocationDuringShift' in data) || data.trackLocationDuringShift is bool) &&
+        (!('countTrackingGapsAsUnauthorized' in data) || data.countTrackingGapsAsUnauthorized is bool) &&
+        (!('locationWarningMinutes' in data) || isIntInRange(data.locationWarningMinutes, 1, 120)) &&
+        (!('locationAlertMinutes' in data) || isIntInRange(data.locationAlertMinutes, 2, 240)) &&
+        (!('locationWarningMinutes' in data && 'locationAlertMinutes' in data) ||
+          data.locationAlertMinutes > data.locationWarningMinutes) &&
         isValidOptionalString('operationsEmail', 3, 254) &&
         isValidOptionalString('emergencyPhone', 1, 32) &&
         data.updatedBy == request.auth.uid &&

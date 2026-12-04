@@ -721,3 +721,139 @@ Local validation covers payroll calculation and history operations using
 `FakeDb`. Production migration and application deployment completed on
 22 November 2026. New employees receive schedule and compensation history
 during provisioning. Legacy Firestore history is not imported.
+
+## 24. Shift Location Tracking (device side)
+
+`lib/features/location_tracking/`. After check-in, the employee's Android phone
+checks its position about every 30 seconds against the branch geofence. All
+checking, timing and the employee warning happen on the device; the server is
+called only to report an alert (outside for the organization's alert time) and
+a return.
+
+- **Pure engine** (`domain/services/shift_location_engine.dart`): a state
+  machine from `TrackingState` + observations + clock to a new state and
+  effects (`ShowWarning`, `QueueReport`). Rules: 2 outside observations start a
+  period (dated from the first), 2 inside observations end it, an inaccurate
+  fix (> 100 m) is ignored, "location off" counts as outside (`locationOff`),
+  the warning and the alert fire once per period, a return is reported only
+  after an alert, and breaks / off-site assignments pause counting.
+- **Tracker** (`shift_location_tracker.dart`): serializes steps, persists the
+  state and the report queue (`TrackingStorage`), shows the warning
+  (`ShiftNotifier`) and delivers reports through `LocationAlertReporter` with an
+  ordered, persisted retry queue (backoff 30 s to 5 min, forced on app resume;
+  permanent rejections are dropped).
+- **Controller** (`LocationTrackingController`) implements
+  `AttendanceSessionObserver`; `EmployeeHomeController` calls it after every
+  loaded or recorded summary, so tracking starts for an open session when the
+  organization setting is on (settings arrive on `getAttendanceSelfiePolicy`),
+  pauses on break, resumes after, and stops at check-out / session close /
+  sign-out. `OffSiteWorkController` calls `LocationTrackingOffSiteListener` after
+  a recorded milestone. Consent is stored per user and asked once before the
+  first start (`LocationConsentHost` in the hero attendance card).
+- **Heartbeat** (`ReportTrackingHeartbeat`): while tracking is active,
+  including while paused (status `paused`), the tracker sends one heartbeat
+  when a run starts and then every `trackingHeartbeatMinutes` (policy field,
+  default 10) from the tick timer. Status is `inside`, `outside`,
+  `unavailable` (location off) or `paused`. It is best effort: sent outside
+  the serialized steps, never queued or retried (the next one replaces it),
+  and a failure is only logged. It is a report, not another server call.
+- **Run bookkeeping**: `TrackingState.runStartedAt` (start of the current
+  continuous run), `lastActiveAt` (stamped by every observation and tick,
+  saved at least every 30 s) and `previousRunEndedAt` (sent on the first
+  heartbeat of a run, cleared once one succeeds). Heartbeats carry
+  `trackingSince = runStartedAt`.
+- **Interruption handling** (`ShiftLocationEngine.recover`, used by
+  `start()`, `observe` and `tick`): if `now - lastActiveAt` exceeds 3 minutes
+  the app was killed, the phone was off or it restarted. A reported outside
+  period is closed with an estimated `ReturnReport` (`estimated: true`,
+  `returnedAt = lastActiveAt`; the server covers the unobserved time with a
+  gap alert); an unreported period, streaks and the warned flag are
+  discarded, so no alert fires from stale timers. A new run begins and
+  `previousRunEndedAt = lastActiveAt` goes out with the first heartbeat,
+  except when paused (paused time is authorized; the pause is kept). A gap of
+  3 minutes or less (a normal resume) changes nothing. State saved by an older
+  version has no run fields and just starts a new run. When the gap reaches the
+  alert time and counting was not paused, the employee gets one local
+  notification (`ShiftNotifier.showInterruption`) and a snackbar from
+  `LocationConsentHost`: "Location tracking was interrupted from 10:05 to
+  11:00 (phone off or app closed). Your manager can see this." (Asia/Kolkata
+  clock times).
+- **Fake location**: `geolocator`'s `Position.isMocked` is carried in
+  `LocationFixEvent`; a mocked fix becomes an outside observation with reason
+  `mockedLocation` (never inside, no position kept), under the same 2-in-a-row
+  rule and timers. The alert is sent with `reason: 'mockedLocation'`; the
+  hero card indicator shows "Fake location detected" while the latest fix is
+  mocked. The consent dialog tells the employee about interruptions and fake
+  location.
+- **Platform**: `GeolocatorLocationSource` uses geolocator's position stream
+  with a foreground notification (service type `location`, "while in use"
+  access only; no background location permission). `BackendFactory` supplies
+  real services on Android and `LocationTrackingServices.disabled()` for demo
+  mode, web and other platforms.
+- **Dependencies**: `shared_preferences` (small persisted state/queue/consent)
+  and `flutter_local_notifications` (the local warning). The latter is pinned
+  to `^20` because 21+ require `compileSdk` 37, which the current Android
+  Gradle Plugin (9.1) does not support; it also needs core library desugaring
+  (enabled in `android/app/build.gradle.kts`).
+
+
+## 25. Push notifications
+
+`lib/features/push_notifications/`. The server sends Firebase Cloud Messaging
+(FCM) pushes to signed-in customer users (employee, Branch Manager, Org Admin;
+never platform roles) for attendance reminders/overdue/limit/corrections/
+overtime, location alerts, leave, returns and off-site work. **Push only
+prompts the user; the in-app banners and lists remain the record.** The
+employee's on-phone location warning stays a local notification
+(section 24), unchanged.
+
+- **Android only.** `PushNotificationServices.firebase(...)` returns the
+  disabled bundle unless the platform is Android; demo mode
+  (`createMockRepositories`) and web always get
+  `PushNotificationServices.disabled()` and the controller does nothing.
+- **Layers.** Domain: ports (`PushMessaging`, `PushDisplay`,
+  `DeviceTokenRegistry`, `PushRegistrationStore`), `PushMessage`,
+  `PushRouteValidator`. Data: `FirebasePushMessaging` (lazy
+  `FirebaseMessaging.instance`), `LocalPushDisplay`,
+  `GatewayDeviceTokenRegistry`, `SharedPreferencesPushRegistrationStore`,
+  disabled stand-ins. Presentation: `PushNotificationsController`, built in
+  `lib/app/app.dart` and provided with `Provider`.
+- **Shared local notifications.** `core/notifications/LocalNotificationsHost`
+  owns the single `flutter_local_notifications` plugin (initialised once) and
+  exposes notification taps; `LocalShiftNotifier` and `LocalPushDisplay` share
+  it. At startup `LocalPushDisplay.prepare()` creates the Android channel
+  `workaxis_alerts` ("WorkAxis alerts", high importance). The manifest also
+  declares it as the FCM default channel and uses the app icon.
+- **Registration lifecycle.** When `AccessController` resolves a customer
+  role the controller requests the notification permission (a denial means no
+  pushes, nothing else changes), reads the FCM token and calls the data
+  operation `RegisterDeviceToken` (`token`, `platform: 'android'`). It
+  re-registers on `onTokenRefresh`, and when the user changes. The last
+  token, user id and time are kept in `shared_preferences`; an unchanged token
+  and user is not sent again within 24 hours. A failed call is logged and
+  retried on the next app start or sign-in. On sign-out
+  `SessionController.signOut` first awaits `beforeSignOut` (bounded to 2
+  seconds, failures ignored), which calls `UnregisterDeviceToken` and forgets
+  the stored token, then tears the session down. A session ended by the
+  identity provider (revoked/disabled account) cannot unregister; the server
+  stops sending to tokens that become invalid and moves a token to the next
+  user who registers it.
+- **Showing messages.** In the background the system shows the notification
+  payload itself (the background handler is a no-op). In the foreground
+  `onMessage` is shown as a local notification on `workaxis_alerts` with the
+  route as payload.
+- **Taps and routes.** Backgrounded taps (`onMessageOpenedApp`), cold-start
+  taps (`getInitialMessage`) and taps on foreground-shown notifications all
+  go through the same path. The payload `route` is untrusted: it is followed
+  only when it is a plain in-app path (starts with `/`, no `..`, scheme, host,
+  query, fragment or encoded characters) whose first segment is the signed-in
+  user's role area (`/employee`, `/branch-manager`, `/organization`);
+  anything else opens the user's workspace home (`PushRouteValidator`). If no
+  customer user is resolved yet the route is kept and opened once access
+  resolves (dropped on sign-out); a Branch Manager still choosing a branch is
+  sent to branch selection by the normal router guard and then to home.
+- **Privacy.** Tokens and message text are never logged; only failures are
+  logged, via `developer.log`.
+- **Dependency.** `firebase_messaging` ^17.1.0 (matches `firebase_core` 5).
+  `getToken`/`onTokenRefresh` are used although marked deprecated, because the
+  server sends to classic FCM registration tokens.

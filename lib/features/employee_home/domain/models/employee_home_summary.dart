@@ -1,6 +1,7 @@
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart'
     show AttendanceEntry;
 import 'package:workaxis/features/employee_home/domain/models/attendance_session.dart';
+import 'package:workaxis/features/employee_home/domain/models/employee_attendance_policy.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_state.dart';
 
 /// Typed dashboard metrics for Employee Home overview matching Stitch design.
@@ -34,6 +35,15 @@ class EmployeeHomeSummary {
   final bool isWithinGeofence;
   final bool requireGeolocation;
   final bool allowBreaks;
+
+  /// Location tracking during the shift is on for this organization, with its
+  /// warning and alert times in minutes (from the attendance policy).
+  final bool trackLocationDuringShift;
+  final int locationWarningMinutes;
+  final int locationAlertMinutes;
+
+  /// How often the phone tells the server tracking is still running.
+  final int trackingHeartbeatMinutes;
   final double? latitude;
   final double? longitude;
   final int? geofenceRadiusMeters;
@@ -85,6 +95,13 @@ class EmployeeHomeSummary {
     required this.isWithinGeofence,
     this.requireGeolocation = true,
     this.allowBreaks = true,
+    this.trackLocationDuringShift = false,
+    this.locationWarningMinutes =
+        EmployeeAttendancePolicy.defaultLocationWarningMinutes,
+    this.locationAlertMinutes =
+        EmployeeAttendancePolicy.defaultLocationAlertMinutes,
+    this.trackingHeartbeatMinutes =
+        EmployeeAttendancePolicy.defaultTrackingHeartbeatMinutes,
     this.latitude,
     this.longitude,
     this.geofenceRadiusMeters,
@@ -184,6 +201,10 @@ class EmployeeHomeSummary {
       isWithinGeofence: isWithinGeofence,
       requireGeolocation: requireGeolocation ?? this.requireGeolocation,
       allowBreaks: allowBreaks ?? this.allowBreaks,
+      trackLocationDuringShift: trackLocationDuringShift,
+      locationWarningMinutes: locationWarningMinutes,
+      locationAlertMinutes: locationAlertMinutes,
+      trackingHeartbeatMinutes: trackingHeartbeatMinutes,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       geofenceRadiusMeters: geofenceRadiusMeters ?? this.geofenceRadiusMeters,

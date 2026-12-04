@@ -228,6 +228,7 @@ class _ReviewCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final pending = summary.needsReviewCount;
     final overtime = summary.overtimeLabel;
+    final outside = summary.outsideLabel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -247,6 +248,18 @@ class _ReviewCell extends StatelessWidget {
             label: overtime,
             type: summary.overtimeChipType,
             width: null,
+          ),
+        ],
+        if (outside != null) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            outside,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.labelSmall.copyWith(
+              color: AppColors.statusUrgentText,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ],

@@ -17,6 +17,9 @@ import type { OperationRegistry } from "../operation";
 import { insertReturningId, paged, Query, raw, select, selectOne } from "../sql";
 import { optStringArray, reqNumber, reqString } from "../../util/input";
 import { optText, optTimestamp, pageVars, reqId } from "../vars";
+import * as msg from "../../notifications/messages";
+import { pushTo } from "../../notifications/notify";
+import { recipientFor } from "../../notifications/recipients";
 
 type Row = Record<string, unknown>;
 
@@ -245,7 +248,7 @@ export const offSiteWorkOps: OperationRegistry = {
     return { offSiteWorkAssignment };
   },
 
-  CreateOffSiteWorkAssignment: async ({ db, actor }, vars) => {
+  CreateOffSiteWorkAssignment: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, ["orgAdmin", "branchManager"]);
     const branchId = reqId(vars, "branchId");
     const title = reqString(vars, "title", 1, 120);
@@ -282,7 +285,8 @@ export const offSiteWorkOps: OperationRegistry = {
       reference,
       evidenceDescription,
     });
-    return idempotentCreate(db, creation, priorAssignment, () => db.transaction(async (tx) => {
+    let assigned: { uid: string; id: string } | null = null;
+    const created = await idempotentCreate(db, creation, priorAssignment, () => db.transaction(async (tx) => {
       const branch = await requireBranchScope(tx, actor, vars, branchId);
       const assigneeRoleCondition = actor.role === "orgAdmin"
         ? "m.role IN ('employee', 'branchManager')"
@@ -331,8 +335,15 @@ export const offSiteWorkOps: OperationRegistry = {
       );
       const offSiteWorkAssignment = await loadAssignment(tx, id, true);
       if (!offSiteWorkAssignment) throw denied("Assignment could not be loaded.");
+      assigned = { uid: employee.uid, id };
       return { offSiteWorkAssignment };
     }));
+    // Only a new assignment notifies; a retried request replays the first one.
+    const fresh = assigned as { uid: string; id: string } | null;
+    if (fresh) {
+      await pushTo({ db, notifier }, () => recipientFor(db, fresh.uid), msg.offSiteAssigned(title, fresh.id));
+    }
+    return created;
   },
 
   DeleteOffSiteWorkAssignment: async ({ db, actor }, vars) => {
@@ -367,7 +378,7 @@ export const offSiteWorkOps: OperationRegistry = {
     });
   },
 
-  RecordOffSiteWorkMilestone: async ({ db, actor }, vars) => {
+  RecordOffSiteWorkMilestone: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, ["employee", "branchManager"]);
     const id = reqId(vars, "id");
     const eventType = reqString(vars, "eventType", 1, 40);
@@ -486,6 +497,18 @@ export const offSiteWorkOps: OperationRegistry = {
       }
       const offSiteWorkAssignment = await loadAssignment(db, id, true);
       if (!offSiteWorkAssignment) throw denied("Assignment could not be loaded.");
+      if (eventType === "completed" || eventType === "unable_to_complete") {
+        const assignedBy = String(offSiteWorkAssignment.assignedByUid ?? "");
+        if (assignedBy && assignedBy !== actor.uid) {
+          await pushTo({ db, notifier }, () => recipientFor(db, assignedBy),
+            msg.offSiteFinished(
+              offSiteWorkAssignment.employeeName as string | null,
+              String(offSiteWorkAssignment.title ?? "off-site work"),
+              id,
+              eventType === "completed",
+            ));
+        }
+      }
       return { offSiteWorkAssignment };
     });
   },

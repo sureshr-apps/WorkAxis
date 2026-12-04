@@ -7,6 +7,9 @@ import type { OperationContext, OperationRegistry } from "../operation";
 import { reqEnum, reqString } from "../../util/input";
 import { insertReturningId, paged, Query, raw, selectOne } from "../sql";
 import { optId, optText, pageVars, reqId } from "../vars";
+import * as msg from "../../notifications/messages";
+import { pushTo } from "../../notifications/notify";
+import { managersOf, recipientFor } from "../../notifications/recipients";
 
 type Row = Record<string, unknown>;
 
@@ -222,7 +225,7 @@ export const leavesOps: OperationRegistry = {
     return { counts };
   },
 
-  SubmitLeaveRequest: async ({ db, actor }, vars) => {
+  SubmitLeaveRequest: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, SUBMITTERS);
     const branchId = reqId(vars, "branchId");
     requireBranchManagerContext(actor, vars, branchId, "Use the active branch context.");
@@ -233,7 +236,8 @@ export const leavesOps: OperationRegistry = {
     const creation = creationKey(actor, vars, {
       branchId, startDate, endDate, leaveTypeId, reason,
     });
-    return idempotentCreate(db, creation, priorLeaveRequest, () => db.transaction(async (tx) => {
+    let created = false;
+    const submitted = await idempotentCreate(db, creation, priorLeaveRequest, () => db.transaction(async (tx) => {
       await requireAssignedActiveBranch(tx, actor, branchId);
       const applicant = await findMe(tx, actor.uid);
       if (!applicant) throw denied("Applicant not found.");
@@ -257,8 +261,19 @@ export const leavesOps: OperationRegistry = {
       ]);
       const leaveRequest = await loadRequest(tx, id);
       if (!leaveRequest) throw denied("Leave request could not be loaded.");
+      created = true;
       return { leaveRequest };
     }));
+    if (created) {
+      // Branch Managers review employees' leave only; a manager's own leave goes to Org Admins.
+      await pushTo({ db, notifier },
+        () => managersOf(db, organizationId, branchId, {
+          adminsOnly: actor.role === "branchManager",
+          excludeUid: actor.uid,
+        }),
+        msg.leaveSubmitted(applicantName(submitted), startDate, endDate));
+    }
+    return submitted;
   },
 
   UpdateMyPendingLeaveRequest: async ({ db, actor }, vars) => {
@@ -301,12 +316,12 @@ export const leavesOps: OperationRegistry = {
     });
   },
 
-  ReviewLeaveRequest: async ({ db, actor }: OperationContext, vars) => {
+  ReviewLeaveRequest: async ({ db, actor, notifier }: OperationContext, vars) => {
     requireRole(actor, ["orgAdmin", "branchManager"]);
     const id = reqId(vars, "id");
     const status = reqEnum(vars, "status", REVIEW_STATUSES);
     const notes = optText(vars, "reviewerNotes", 2000);
-    return db.transaction(async (tx) => {
+    const reviewed = await db.transaction(async (tx) => {
       const existing = await selectOne<{
         status: string;
         organizationId: string;
@@ -347,5 +362,16 @@ export const leavesOps: OperationRegistry = {
       if (!leaveRequest) throw denied("Leave request could not be loaded.");
       return { leaveRequest };
     });
+    const applicantUid = (reviewed.leaveRequest as { applicantUid?: string }).applicantUid;
+    if (applicantUid) {
+      await pushTo({ db, notifier }, () => recipientFor(db, applicantUid),
+        msg.leaveDecided(status === "approved"));
+    }
+    return reviewed;
   },
 };
+
+function applicantName(result: { leaveRequest: unknown }): string | null {
+  const request = result.leaveRequest as { applicantName?: string } | null;
+  return request?.applicantName ?? null;
+}

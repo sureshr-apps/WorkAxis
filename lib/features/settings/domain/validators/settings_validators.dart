@@ -10,6 +10,8 @@ enum SettingsField {
   checkoutReminder,
   overtimeReview,
   maxSession,
+  locationWarning,
+  locationAlert,
   operationsEmail,
   emergencyPhone,
   sessionTimeout,
@@ -28,6 +30,10 @@ abstract final class SettingsValidators {
   static const int maxOvertimeReviewMinutes = 720;
   static const int minSessionHours = 8;
   static const int maxSessionHours = 24;
+  static const int minLocationWarningMinutes = 1;
+  static const int maxLocationWarningMinutes = 120;
+  static const int minLocationAlertMinutes = 2;
+  static const int maxLocationAlertMinutes = 240;
   static const int minSessionTimeoutMinutes = 5;
   static const int maxSessionTimeoutMinutes = 1440;
   static const int minLoginAttempts = 3;
@@ -89,6 +95,31 @@ abstract final class SettingsValidators {
       'Maximum session length',
       'h',
     );
+    _range(
+      errors,
+      SettingsField.locationWarning,
+      s.locationWarningMinutes,
+      minLocationWarningMinutes,
+      maxLocationWarningMinutes,
+      'Warning time',
+      'min',
+    );
+    _range(
+      errors,
+      SettingsField.locationAlert,
+      s.locationAlertMinutes,
+      minLocationAlertMinutes,
+      maxLocationAlertMinutes,
+      'Alert time',
+      'min',
+    );
+    if (!errors.containsKey(SettingsField.locationAlert) &&
+        !errors.containsKey(SettingsField.locationWarning) &&
+        s.locationAlertMinutes <= s.locationWarningMinutes) {
+      errors[SettingsField.locationAlert] =
+          'Alert time must be greater than the warning time '
+          '(${s.locationWarningMinutes} min).';
+    }
     final emailError = ContactValidators.optionalEmail(s.operationsEmail);
     if (emailError != null) {
       errors[SettingsField.operationsEmail] = emailError;

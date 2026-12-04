@@ -34,6 +34,8 @@ interface PayrollSummaryRow {
   overtimeHours: number;
   approvedOvertimeHours: number;
   overtimePay: number;
+  dayBasedPay: number;
+  hourBasedPay: number;
   basePay: number;
   grossPay: number;
 }
@@ -304,7 +306,7 @@ function emptySummary(): PayrollSummaryRow {
   return {
     employeeCount: 0, availableCount: 0, scheduledHours: 0, payableHours: 0,
     actualHours: 0, scheduledWorkdays: 0, payableWorkdays: 0, paidLeaveDays: 0, unpaidLeaveDays: 0,
-    unpaidLeaveImpact: 0, overtimeHours: 0, approvedOvertimeHours: 0, overtimePay: 0, basePay: 0, grossPay: 0,
+    unpaidLeaveImpact: 0, overtimeHours: 0, approvedOvertimeHours: 0, overtimePay: 0, dayBasedPay: 0, hourBasedPay: 0, basePay: 0, grossPay: 0,
   };
 }
 
@@ -313,7 +315,7 @@ function sumCalculations(rows: readonly { calculation: PayrollCalculation }[]): 
   summary.employeeCount = rows.length;
   for (const { calculation } of rows) {
     if (calculation.available === true) summary.availableCount++;
-    for (const key of ["scheduledHours", "payableHours", "actualHours", "scheduledWorkdays", "payableWorkdays", "paidLeaveDays", "unpaidLeaveDays", "unpaidLeaveImpact", "overtimeHours", "approvedOvertimeHours", "overtimePay", "basePay", "grossPay"] as const) {
+    for (const key of ["scheduledHours", "payableHours", "actualHours", "scheduledWorkdays", "payableWorkdays", "paidLeaveDays", "unpaidLeaveDays", "unpaidLeaveImpact", "overtimeHours", "approvedOvertimeHours", "overtimePay", "dayBasedPay", "hourBasedPay", "basePay", "grossPay"] as const) {
       summary[key] += calculation[key];
     }
   }
@@ -335,6 +337,8 @@ function scaleCalculation(calculation: PayrollCalculation, share: number): Payro
     overtimeHours: scale(calculation.overtimeHours),
     approvedOvertimeHours: scale(calculation.approvedOvertimeHours),
     overtimePay: scale(calculation.overtimePay),
+    dayBasedPay: scale(calculation.dayBasedPay),
+    hourBasedPay: scale(calculation.hourBasedPay),
     basePay: scale(calculation.basePay),
     grossPay: scale(calculation.grossPay),
   };

@@ -18,6 +18,8 @@ abstract final class PayrollExportRows {
     'Potential overtime hours',
     'Approved overtime hours',
     'Overtime pay (INR, approved only)',
+    'Day-wise pay (INR)',
+    'Hour-wise pay (INR)',
     'Gross pay (INR)',
   ];
 
@@ -30,6 +32,8 @@ abstract final class PayrollExportRows {
     DoubleCellValue(summary.overtimeHours),
     DoubleCellValue(summary.approvedOvertimeHours),
     DoubleCellValue(summary.overtimePay),
+    DoubleCellValue(summary.dayBasedPay),
+    DoubleCellValue(summary.hourBasedPay),
     DoubleCellValue(summary.grossPay),
   ];
 
@@ -47,6 +51,8 @@ abstract final class PayrollExportRows {
     'Potential overtime hours',
     'Approved overtime hours',
     'Overtime pay (INR, approved only)',
+    'Day-wise pay (INR)',
+    'Hour-wise pay (INR)',
     'Base pay (INR)',
     'Gross pay (INR)',
     'Status',
@@ -66,6 +72,8 @@ abstract final class PayrollExportRows {
     DoubleCellValue(record.overtimeHours),
     DoubleCellValue(record.approvedOvertimeHours),
     DoubleCellValue(record.overtimePay),
+    DoubleCellValue(record.dayBasedPay),
+    DoubleCellValue(record.hourBasedPay),
     DoubleCellValue(record.basePay),
     DoubleCellValue(record.grossPay),
     TextCellValue(
@@ -85,6 +93,8 @@ abstract final class PayrollExportRows {
     ('Actual hours', hours(record.actualHours)),
     ('Scheduled workdays', '${record.scheduledWorkdays}'),
     ('Payable workdays', '${record.payableWorkdays}'),
+    ('Day-wise pay', money(record.dayBasedPay)),
+    ('Hour-wise pay', money(record.hourBasedPay)),
     if (record.outsideEmploymentDays > 0)
       (
         'Days before joining / after relieving',

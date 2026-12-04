@@ -32,6 +32,39 @@ test("hours basis caps base pay at scheduled hours and pays approved overtime se
   assert.equal(result.grossPay, result.basePay + result.overtimePay);
 });
 
+test("a payslip carries both the day-wise and hour-wise pay; the basis only selects which is paid", () => {
+  // 30,000 a month over 25 scheduled days of 8 hours: 1,200 a day, 150 an hour.
+  const session = (day: string, hours: number, approvedOvertimeHours?: number) => ({
+    workDate: `2026-11-${day}`,
+    checkInAt: new Date(`2026-11-${day}T00:30:00Z`),
+    checkOutAt: new Date(new Date(`2026-11-${day}T00:30:00Z`).getTime() + hours * 3_600_000),
+    status: "present",
+    approvedOvertimeHours,
+  });
+  // A full day, a half day and a 10-hour day with 2 hours of approved overtime.
+  const attendance = [session("02", 8), session("03", 4), session("04", 10, 2)];
+  const run = (basis: "hours" | "workdays") =>
+    calculatePayroll({ ...fullMonth, basis, overtimeEnabled: true, attendance });
+
+  const hours = run("hours");
+  const days = run("workdays");
+  for (const result of [hours, days]) {
+    // Day-wise counts three attended days; hour-wise counts 8 + 4 + 8 hours.
+    assert.equal(result.dayBasedPay, 3600);
+    assert.equal(result.hourBasedPay, 3000);
+    assert.equal(result.payableWorkdays, 3);
+    assert.equal(result.payableHours, 20);
+    // Overtime is approved hours at the hourly rate, whichever the basis.
+    assert.equal(result.overtimeHours, 2);
+    assert.equal(result.approvedOvertimeHours, 2);
+    assert.equal(result.overtimePay, 300);
+  }
+  assert.equal(hours.basePay, 3000);
+  assert.equal(hours.grossPay, 3300);
+  assert.equal(days.basePay, 3600);
+  assert.equal(days.grossPay, 3900);
+});
+
 test("overtime is paid only once approved and never beyond the hours worked", () => {
   const session = {
     workDate: "2026-11-02",

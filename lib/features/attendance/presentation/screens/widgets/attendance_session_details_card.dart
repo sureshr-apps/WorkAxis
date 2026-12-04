@@ -52,11 +52,13 @@ class AttendanceSessionDetailsCard extends StatelessWidget {
         if (entry.overtimeLabel != null)
           _Detail(label: 'Overtime', value: entry.overtimeLabel!),
         if (entry.checkoutStateDisplay != null ||
-            entry.correctionLabel != null) ...[
+            entry.correctionLabel != null ||
+            entry.outsideLabel != null) ...[
           const SizedBox(height: AppSpacing.xs),
           AttendanceShiftStatusLines(
             checkoutState: entry.checkoutStateDisplay,
             correctionLabel: entry.correctionLabel,
+            outsideLabel: entry.outsideLabel,
             showDetail: true,
           ),
         ],

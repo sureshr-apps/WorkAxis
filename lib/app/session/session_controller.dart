@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
@@ -24,6 +25,7 @@ class SessionController {
     required this._branch,
     required List<SessionScoped> sessionScoped,
     List<SessionScoped> branchScoped = const [],
+    this._beforeSignOut,
   }) : _sessionScoped = List.unmodifiable(sessionScoped),
        _branchScoped = List.unmodifiable(branchScoped),
        _lastBranchId = _branch.activeBranch?.branchId {
@@ -36,21 +38,45 @@ class SessionController {
   final BranchContextController _branch;
   final List<SessionScoped> _sessionScoped;
   final List<SessionScoped> _branchScoped;
+  final Future<void> Function()? _beforeSignOut;
   String? _lastBranchId;
+
+  /// Longest [signOut] waits for [_beforeSignOut] (a best-effort server call).
+  static const Duration beforeSignOutTimeout = Duration(seconds: 2);
 
   /// Signs the current user out and wipes all session-scoped state.
   ///
-  /// Order matters: the local user is nulled first (so the router leaves
+  /// Order matters: the pre sign-out hook runs first (it needs the user still
+  /// signed in), then the local user is nulled (so the router leaves
   /// protected routes and the verification screen cannot resolve access for a
   /// departing user), in-flight access resolution is invalidated, scoped state
   /// is cleared, and only then is the identity provider called. A failure at
   /// the provider is logged by [AuthController] and never leaves local state
   /// populated.
   Future<void> signOut() async {
+    await _runBeforeSignOut();
     // AuthController.signOut clears the user synchronously before awaiting.
     final remote = _auth.signOut();
     _clearSessionState();
     await remote;
+  }
+
+  /// Lets features that need the signed-in user (such as unregistering the
+  /// device from push) finish first. Bounded and failure-tolerant: it must
+  /// never block or break sign-out.
+  Future<void> _runBeforeSignOut() async {
+    final hook = _beforeSignOut;
+    if (hook == null) return;
+    try {
+      await hook().timeout(beforeSignOutTimeout);
+    } catch (error, stackTrace) {
+      developer.log(
+        'Pre sign-out step did not finish.',
+        name: 'workaxis.session',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   void _clearSessionState() {

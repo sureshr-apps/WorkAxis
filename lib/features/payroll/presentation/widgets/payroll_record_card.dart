@@ -115,13 +115,27 @@ class PayrollRecordCard extends StatelessWidget {
             ),
             child: Column(
               children: [
+                // Both bases are shown; the organization's basis picks which is
+                // paid (and so which one is added to overtime in the total).
                 _PayrollDetailLine(
                   label: basis == 'workdays'
-                      ? 'Paid workdays'
-                      : 'Payable hours',
-                  value: basis == 'workdays'
-                      ? '${record.payableWorkdays} / ${record.scheduledWorkdays} days'
-                      : '${record.payableHours.toStringAsFixed(2)} / ${record.scheduledHours.toStringAsFixed(2)} h',
+                      ? 'Day-wise pay (applied)'
+                      : 'Day-wise pay',
+                  value:
+                      '${record.payableWorkdays} / ${record.scheduledWorkdays} days · ${_money(record.dayBasedPay)}',
+                  emphasized: basis == 'workdays',
+                ),
+                const Divider(
+                  height: AppSpacing.md,
+                  color: AppColors.outlineSubtle,
+                ),
+                _PayrollDetailLine(
+                  label: basis == 'workdays'
+                      ? 'Hour-wise pay'
+                      : 'Hour-wise pay (applied)',
+                  value:
+                      '${record.payableHours.toStringAsFixed(2)} / ${record.scheduledHours.toStringAsFixed(2)} h · ${_money(record.hourBasedPay)}',
+                  emphasized: basis != 'workdays',
                 ),
                 const Divider(
                   height: AppSpacing.md,
@@ -132,15 +146,18 @@ class PayrollRecordCard extends StatelessWidget {
                   value:
                       '${record.unpaidLeaveDays} days · ${_money(record.unpaidLeaveImpact)}',
                 ),
-                if (overtimeEnabled) ...[
+                if (overtimeEnabled || record.overtimeHours > 0) ...[
                   const Divider(
                     height: AppSpacing.md,
                     color: AppColors.outlineSubtle,
                   ),
                   _PayrollDetailLine(
                     label: 'Overtime',
-                    value:
-                        '${PayrollOvertimeLabels.approvedOfPotential(record.approvedOvertimeHours, record.overtimeHours)} · ${_money(record.overtimePay)}',
+                    value: overtimeEnabled
+                        ? '${PayrollOvertimeLabels.approvedOfPotential(record.approvedOvertimeHours, record.overtimeHours)} · ${_money(record.overtimePay)}'
+                        : PayrollOvertimeLabels.potentialNotPaid(
+                            record.overtimeHours,
+                          ),
                     valueColor: AppColors.statusActiveText,
                   ),
                   const SizedBox(height: AppSpacing.xxs),
@@ -154,6 +171,27 @@ class PayrollRecordCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                const Divider(
+                  height: AppSpacing.lg,
+                  color: AppColors.outlineSubtle,
+                ),
+                _PayrollDetailLine(
+                  label: 'Total',
+                  value: _money(record.grossPay),
+                  emphasized: true,
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '${basis == 'workdays' ? 'Day-wise' : 'Hour-wise'} '
+                    '${_money(record.basePay)} + overtime '
+                    '${_money(record.overtimePay)}',
+                    style: AppTypography.labelSmall.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -191,11 +229,15 @@ class _PayrollDetailLine extends StatelessWidget {
     required this.label,
     required this.value,
     this.valueColor,
+    this.emphasized = false,
   });
 
   final String label;
   final String value;
   final Color? valueColor;
+
+  /// Bold label and value: the applied basis and the total.
+  final bool emphasized;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -205,7 +247,10 @@ class _PayrollDetailLine extends StatelessWidget {
         child: Text(
           label,
           style: AppTypography.bodySmall.copyWith(
-            color: AppColors.onSurfaceVariant,
+            color: emphasized
+                ? AppColors.onSurface
+                : AppColors.onSurfaceVariant,
+            fontWeight: emphasized ? FontWeight.w700 : null,
           ),
         ),
       ),
@@ -216,7 +261,7 @@ class _PayrollDetailLine extends StatelessWidget {
           textAlign: TextAlign.end,
           style: AppTypography.bodySmall.copyWith(
             color: valueColor ?? AppColors.onSurface,
-            fontWeight: FontWeight.w600,
+            fontWeight: emphasized ? FontWeight.w800 : FontWeight.w600,
           ),
         ),
       ),

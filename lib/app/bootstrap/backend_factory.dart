@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:workaxis/core/backend/account_callables.dart';
 import 'package:workaxis/core/backend/callable_functions.dart';
 import 'package:workaxis/core/backend/data_gateway.dart';
@@ -30,6 +31,9 @@ import 'package:workaxis/features/attendance/data/firestore_attendance_repositor
 import 'package:workaxis/features/attendance/data/mock_attendance_exceptions_repository.dart';
 import 'package:workaxis/features/attendance/data/mock_attendance_repository.dart';
 import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
+import 'package:workaxis/features/location_alerts/data/firestore_location_alerts_repository.dart';
+import 'package:workaxis/features/location_alerts/data/mock_location_alerts_repository.dart';
+import 'package:workaxis/features/location_alerts/domain/repositories/location_alerts_repository.dart';
 import 'package:workaxis/features/attendance/domain/repositories/attendance_repository.dart';
 import 'package:workaxis/features/authentication/data/firebase_auth_repository.dart';
 import 'package:workaxis/features/authentication/data/mock_auth_repository.dart';
@@ -89,6 +93,13 @@ import 'package:workaxis/features/off_site_work/domain/repositories/off_site_wor
 import 'package:workaxis/features/settings/data/firestore_settings_repository.dart';
 import 'package:workaxis/features/settings/data/mock_settings_repository.dart';
 import 'package:workaxis/features/settings/domain/repositories/settings_repository.dart';
+import 'package:workaxis/features/location_tracking/data/gateway_location_alert_reporter.dart';
+import 'package:workaxis/features/location_tracking/data/geolocator_location_source.dart';
+import 'package:workaxis/features/location_tracking/data/local_shift_notifier.dart';
+import 'package:workaxis/features/location_tracking/data/location_tracking_services.dart';
+import 'package:workaxis/features/location_tracking/data/shared_preferences_tracking_storage.dart';
+import 'package:workaxis/core/notifications/local_notifications_host.dart';
+import 'package:workaxis/features/push_notifications/data/push_notification_services.dart';
 
 /// Bundle containing all repositories required to bootstrap the application.
 class BackendRepositories {
@@ -107,6 +118,7 @@ class BackendRepositories {
     required this.assetsRepository,
     required this.attendanceRepository,
     required this.attendanceExceptionsRepository,
+    required this.locationAlertsRepository,
     required this.returnsRepository,
     required this.leavesRepository,
     required this.leavePolicyRepository,
@@ -116,6 +128,8 @@ class BackendRepositories {
     required this.employeeWorkforceRepository,
     required this.settingsRepository,
     required this.attachmentStorage,
+    required this.locationTracking,
+    required this.pushNotifications,
   });
 
   final AuthenticationRepository authRepository;
@@ -132,6 +146,7 @@ class BackendRepositories {
   final AssetsRepository assetsRepository;
   final AttendanceRepository attendanceRepository;
   final AttendanceExceptionsRepository attendanceExceptionsRepository;
+  final LocationAlertsRepository locationAlertsRepository;
   final ReturnsRepository returnsRepository;
   final LeavesRepository leavesRepository;
   final LeavePolicyRepository leavePolicyRepository;
@@ -141,6 +156,13 @@ class BackendRepositories {
   final EmployeeWorkforceRepository employeeWorkforceRepository;
   final SettingsRepository settingsRepository;
   final AttachmentStorage attachmentStorage;
+
+  /// Platform services for shift location tracking (a no-op in demo mode).
+  final LocationTrackingServices locationTracking;
+
+  /// Platform services for push notifications (a no-op in demo mode, on web
+  /// and off Android).
+  final PushNotificationServices pushNotifications;
 }
 
 /// Factory responsible for instantiating application repositories according to
@@ -174,6 +196,10 @@ class BackendFactory {
           GatewayAttendanceLocationProvider(
             const GeolocatorDeviceLocationGateway(),
           );
+      final localNotifications = LocalNotificationsHost();
+      // Android only: location tracking and push are Android features.
+      final isAndroid =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
       final workforceRepository = SqlConnectEmployeeWorkforceRepository(
         gateway: data,
       );
@@ -255,6 +281,10 @@ class BackendFactory {
           gateway: data,
           firestore: firestore,
         ),
+        locationAlertsRepository: FirestoreLocationAlertsRepository(
+          gateway: data,
+          firestore: firestore,
+        ),
         returnsRepository: returnsRepository,
         leavesRepository: SqlConnectLeavesRepository(gateway: data),
         leavePolicyRepository: SqlConnectLeavePolicyRepository(gateway: data),
@@ -268,6 +298,20 @@ class BackendFactory {
         employeeWorkforceRepository: workforceRepository,
         settingsRepository: FirestoreSettingsRepository(firestore: firestore),
         attachmentStorage: attachmentStorage,
+        locationTracking: LocationTrackingServices(
+          source: const GeolocatorLocationSource(),
+          notifier: LocalShiftNotifier(host: localNotifications),
+          storage: const SharedPreferencesTrackingStorage(),
+          reporter: GatewayLocationAlertReporter(data),
+          // The foreground location service is Android's.
+          isSupported: isAndroid,
+          now: now ?? systemNow,
+        ),
+        pushNotifications: PushNotificationServices.firebase(
+          gateway: data,
+          notifications: localNotifications,
+          isAndroid: isAndroid,
+        ),
       );
     }
 
@@ -345,6 +389,7 @@ class BackendFactory {
       attendanceExceptionsRepository: MockAttendanceExceptionsRepository(
         now: now,
       ),
+      locationAlertsRepository: MockLocationAlertsRepository(now: now),
       returnsRepository: delay == null
           ? MockReturnsRepository()
           : MockReturnsRepository(delay: delay),
@@ -369,6 +414,8 @@ class BackendFactory {
       employeeWorkforceRepository: const MockEmployeeWorkforceRepository(),
       settingsRepository: settingsRepository,
       attachmentStorage: attachmentStorage,
+      locationTracking: LocationTrackingServices.disabled(now: now),
+      pushNotifications: PushNotificationServices.disabled(),
     );
   }
 }

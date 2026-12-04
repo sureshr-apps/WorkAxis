@@ -1,5 +1,7 @@
 import { FieldValue, Timestamp, getFirestore, type DocumentData } from "firebase-admin/firestore";
 import type { Actor } from "../../auth/roles";
+import { loadEntryAlerts, planAlertClosures } from "../../attendance/locationAlertStore";
+import { locationTracking } from "../../attendance/locationTracking";
 import {
   CORRECTIONS,
   ENTRIES,
@@ -16,6 +18,9 @@ import { requireBranchManagerContext, requireRole } from "../authz";
 import type { OperationRegistry } from "../operation";
 import { selectOne } from "../sql";
 import { optEnum, optNum, reqId } from "../vars";
+import * as msg from "../../notifications/messages";
+import { pushTo } from "../../notifications/notify";
+import { managersOf, recipientFor } from "../../notifications/recipients";
 
 const DECISIONS = ["approve", "reject"] as const;
 const NOT_FOUND = "Attendance record not found.";
@@ -28,7 +33,7 @@ const NOT_FOUND = "Attendance record not found.";
  */
 export const attendanceReviewOps: OperationRegistry = {
   /** Employee (or Branch Manager for their own attendance) asks to correct a check-out. */
-  RequestCheckoutCorrection: async ({ actor }, vars) => {
+  RequestCheckoutCorrection: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, ["employee", "branchManager"]);
     const entryId = reqId(vars, "entryId");
     const requested = reqInstant(vars, "checkOutAt");
@@ -37,6 +42,7 @@ export const attendanceReviewOps: OperationRegistry = {
     const firestore = getFirestore();
     const entryRef = firestore.collection(ENTRIES).doc(entryId);
     const correctionRef = firestore.collection(CORRECTIONS).doc();
+    let subject = { organizationId: "", branchId: "", name: null as string | null };
     await firestore.runTransaction(async (tx) => {
       const entry = await tx.get(entryRef);
       const data = entry.data();
@@ -69,7 +75,15 @@ export const attendanceReviewOps: OperationRegistry = {
         createdAt: FieldValue.serverTimestamp(),
       });
       tx.update(entryRef, { correctionStatus: "pending", correctionId: correctionRef.id });
+      subject = {
+        organizationId: String(data.organizationId),
+        branchId: String(data.branchId),
+        name: (data.employeeName as string | null | undefined) ?? null,
+      };
     });
+    await pushTo({ db, notifier },
+      () => managersOf(db, subject.organizationId, subject.branchId, { excludeUid: actor.uid }),
+      msg.correctionRequested(subject.name));
     return { correction: { id: correctionRef.id, status: "pending" } };
   },
 
@@ -79,7 +93,7 @@ export const attendanceReviewOps: OperationRegistry = {
    * check-out) and sends that time as a correction, in one step, so they can
    * check in again.
    */
-  CloseSessionWithCorrection: async ({ actor }, vars) => {
+  CloseSessionWithCorrection: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, ["employee", "branchManager"]);
     const requested = reqInstant(vars, "checkOutAt");
     const reason = reqString(vars, "reason", 1, 500).trim();
@@ -88,6 +102,7 @@ export const attendanceReviewOps: OperationRegistry = {
     const stateRef = firestore.collection(SESSION_STATE).doc(actor.uid);
     const correctionRef = firestore.collection(CORRECTIONS).doc();
     let entryId = "";
+    let subject = { organizationId: "", branchId: "", name: null as string | null };
     await firestore.runTransaction(async (tx) => {
       const state = await tx.get(stateRef);
       const activeEntryId = state.get("activeEntryId");
@@ -114,6 +129,12 @@ export const attendanceReviewOps: OperationRegistry = {
         correctionStatus: typeof data.correctionStatus === "string" ? data.correctionStatus : null,
       }, requested, now);
       entryId = entryRef.id;
+      const orgSettings = await tx.get(firestore.collection("organization_settings").doc(data.organizationId));
+      const alertPlan = planAlertClosures(
+        await loadEntryAlerts(firestore, tx, entryRef.id),
+        requested,
+        locationTracking(orgSettings.data()).countGapsAsUnauthorized,
+      );
       tx.create(correctionRef, {
         id: correctionRef.id,
         entryId,
@@ -142,14 +163,24 @@ export const attendanceReviewOps: OperationRegistry = {
         },
         correctionStatus: "pending",
         correctionId: correctionRef.id,
+        ...(alertPlan.updates.length ? alertPlan.totals : {}),
       });
+      for (const update of alertPlan.updates) tx.update(update.ref, update.data);
       tx.delete(stateRef);
+      subject = {
+        organizationId: String(data.organizationId),
+        branchId: String(data.branchId),
+        name: (data.employeeName as string | null | undefined) ?? null,
+      };
     });
+    await pushTo({ db, notifier },
+      () => managersOf(db, subject.organizationId, subject.branchId, { excludeUid: actor.uid }),
+      msg.correctionRequested(subject.name));
     return { correction: { id: correctionRef.id, entryId, status: "pending" } };
   },
 
   /** Org Admin, or Branch Manager of the active branch, approves or rejects a correction. */
-  ReviewCheckoutCorrection: async ({ db, actor }, vars) => {
+  ReviewCheckoutCorrection: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, ["orgAdmin", "branchManager"]);
     const id = reqId(vars, "id");
     const decision = reqEnum(vars, "decision", DECISIONS);
@@ -165,11 +196,18 @@ export const attendanceReviewOps: OperationRegistry = {
     const reviewer = await reviewerName(db, actor);
     let result: DocumentData = {};
     let overtime: SessionOvertime | null = null;
+    let subject = { employeeUid: "", organizationId: "", branchId: "", name: null as string | null };
     await firestore.runTransaction(async (tx) => {
       const correction = await tx.get(correctionRef);
       const data = correction.data();
       if (!correction.exists || !data) throw notFound("Correction request not found.");
       assertReviewScope(actor, vars, data);
+      subject = {
+        employeeUid: String(data.employeeId),
+        organizationId: String(data.organizationId),
+        branchId: String(data.branchId),
+        name: (data.employeeName as string | null | undefined) ?? null,
+      };
       if (data.status !== "pending") throw precondition("This correction has already been reviewed.");
       const entryRef = firestore.collection(ENTRIES).doc(data.entryId as string);
       const entry = await tx.get(entryRef);
@@ -217,11 +255,24 @@ export const attendanceReviewOps: OperationRegistry = {
       tx.update(correctionRef, { status: decision === "approve" ? "approved" : "rejected", ...review });
       result = { id, status: decision === "approve" ? "approved" : "rejected" };
     });
+    const decided = overtime as SessionOvertime | null;
+    await pushTo({ db, notifier }, () => recipientFor(db, subject.employeeUid),
+      msg.correctionDecided(decision === "approve"));
+    if (decision === "approve" && decided) {
+      if (decided.overtimeStatus === "pending") {
+        await pushTo({ db, notifier },
+          () => managersOf(db, subject.organizationId, subject.branchId, { excludeUid: actor.uid }),
+          msg.overtimePending(subject.name, decided.potentialOvertimeHours));
+      } else if (decided.overtimeStatus === "approved" || decided.overtimeStatus === "rejected") {
+        await pushTo({ db, notifier }, () => recipientFor(db, subject.employeeUid),
+          msg.overtimeDecided(decided.overtimeStatus === "approved", decided.approvedOvertimeHours ?? undefined));
+      }
+    }
     return { correction: result, overtime };
   },
 
   /** Org Admin, or Branch Manager of the active branch, approves or rejects overtime. */
-  ReviewOvertime: async ({ db, actor }, vars) => {
+  ReviewOvertime: async ({ db, actor, notifier }, vars) => {
     requireRole(actor, ["orgAdmin", "branchManager"]);
     const entryId = reqId(vars, "entryId");
     const decision = reqEnum(vars, "decision", DECISIONS);
@@ -230,11 +281,13 @@ export const attendanceReviewOps: OperationRegistry = {
     const entryRef = firestore.collection(ENTRIES).doc(entryId);
     const reviewer = await reviewerName(db, actor);
     let result: DocumentData = {};
+    let employeeUid = "";
     await firestore.runTransaction(async (tx) => {
       const entry = await tx.get(entryRef);
       const data = entry.data();
       if (!entry.exists || !data) throw notFound(NOT_FOUND);
       assertReviewScope(actor, vars, data);
+      employeeUid = String(data.employeeId);
       if (!data.checkOutAt) throw precondition("Overtime can be reviewed after check-out.");
       const potential = Number(data.potentialOvertimeHours ?? 0);
       const review: DocumentData = {
@@ -266,6 +319,8 @@ export const attendanceReviewOps: OperationRegistry = {
         result = { entryId, overtimeStatus: "rejected", approvedOvertimeHours: 0 };
       }
     });
+    await pushTo({ db, notifier }, () => recipientFor(db, employeeUid),
+      msg.overtimeDecided(decision === "approve", Number(result.approvedOvertimeHours ?? 0) || undefined));
     return { overtime: result };
   },
 };
@@ -277,7 +332,7 @@ function assertReviewScope(actor: Actor, vars: Record<string, unknown>, data: Do
   if (data.employeeId === actor.uid) throw denied("You cannot review your own attendance.");
 }
 
-async function reviewerName(db: Parameters<OperationRegistry[string]>[0]["db"], actor: Actor): Promise<string | null> {
+export async function reviewerName(db: Parameters<OperationRegistry[string]>[0]["db"], actor: Actor): Promise<string | null> {
   const row = await selectOne<{ fullName: string }>(
     db,
     `SELECT full_name AS "fullName" FROM organization_member WHERE auth_uid = $1 LIMIT 1`,
@@ -286,13 +341,13 @@ async function reviewerName(db: Parameters<OperationRegistry[string]>[0]["db"], 
   return row?.fullName ?? null;
 }
 
-function reqInstant(vars: Record<string, unknown>, key: string): Date {
+export function reqInstant(vars: Record<string, unknown>, key: string): Date {
   const value = vars[key];
   const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
   if (Number.isNaN(ms)) throw invalid(`${key} must be an ISO-8601 timestamp.`);
   return new Date(ms);
 }
 
-function instant(value: unknown): Date | null {
+export function instant(value: unknown): Date | null {
   return value instanceof Timestamp ? value.toDate() : null;
 }

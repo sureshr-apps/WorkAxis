@@ -48,6 +48,8 @@ abstract final class AttendanceEntryMapper {
       ),
       correctionId: data['correctionId'] as String?,
       source: data['source'] as String?,
+      unauthorizedOutsideSeconds: _count(data['unauthorizedOutsideSeconds']),
+      outsideAlertCount: _count(data['outsideAlertCount']),
     );
   }
 
@@ -56,6 +58,12 @@ abstract final class AttendanceEntryMapper {
     if (closure is! Map) return null;
     return instant(closure['closedAt']) ??
         DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  /// A non-negative whole number; absent or malformed values read as zero.
+  static int _count(Object? value) {
+    final number = value is num ? value.toInt() : 0;
+    return number < 0 ? 0 : number;
   }
 
   static double? _number(Object? value) =>

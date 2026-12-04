@@ -309,6 +309,154 @@ void main() {
       expect(saved.returnAlerts, isFalse);
     });
 
+    group('Location tracking', () {
+      Finder field(String label) => find.descendant(
+        of: find.widgetWithText(AppTextField, label),
+        matching: find.byType(TextField),
+      );
+
+      Finder toggle(String title) => find.byWidgetPredicate(
+        (widget) =>
+            widget is SwitchListTile && (widget.title as Text?)?.data == title,
+      );
+
+      const trackTitle = 'Track employee location during shifts';
+      const warnLabel = 'Warn employee after (minutes outside)';
+      const alertLabel = 'Alert manager after (minutes outside)';
+
+      Future<void> tap(WidgetTester tester, Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> save(WidgetTester tester) async {
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await tap(tester, find.text('Save Changes'));
+      }
+
+      testWidgets('is off by default and explains how tracking works', (
+        tester,
+      ) async {
+        await pumpOrganizationSettingsScreen(tester, width: 1200);
+
+        await tester.ensureVisible(find.text('Location tracking'));
+        expect(find.text('Location tracking'), findsOneWidget);
+        expect(
+          tester.widget<SwitchListTile>(toggle(trackTitle)).value,
+          isFalse,
+        );
+        expect(find.text(warnLabel), findsNothing);
+        expect(
+          find.textContaining('no location trail is stored'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('about every 30 seconds'), findsOneWidget);
+        expect(
+          find.textContaining('Branch Managers who record'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('turning it on reveals the times and saves them', (
+        tester,
+      ) async {
+        await pumpOrganizationSettingsScreen(tester, width: 1200);
+
+        await tap(tester, toggle(trackTitle));
+        expect(find.text(warnLabel), findsOneWidget);
+        expect(find.text(alertLabel), findsOneWidget);
+        expect(
+          tester.widget<TextField>(field(warnLabel)).controller!.text,
+          '10',
+        );
+        await tester.enterText(field(warnLabel), '5');
+        await tester.enterText(field(alertLabel), '20');
+        await save(tester);
+
+        final saved = settingsController.organizationSettings!;
+        expect(saved.trackLocationDuringShift, isTrue);
+        expect(saved.locationWarningMinutes, 5);
+        expect(saved.locationAlertMinutes, 20);
+      });
+
+      testWidgets('the interruption switch shows with tracking and saves', (
+        tester,
+      ) async {
+        const gapTitle =
+            'Count periods when tracking was interrupted as unauthorized';
+        await pumpOrganizationSettingsScreen(tester, width: 1200);
+        expect(toggle(gapTitle), findsNothing);
+
+        await tap(tester, toggle(trackTitle));
+        expect(tester.widget<SwitchListTile>(toggle(gapTitle)).value, isTrue);
+        expect(
+          find.textContaining('When it is off, managers still see it'),
+          findsOneWidget,
+        );
+
+        await tap(tester, toggle(gapTitle));
+        await save(tester);
+        expect(
+          settingsController
+              .organizationSettings!
+              .countTrackingGapsAsUnauthorized,
+          isFalse,
+        );
+      });
+
+      testWidgets('an alert time not above the warning time is not saved', (
+        tester,
+      ) async {
+        await pumpOrganizationSettingsScreen(tester, width: 1200);
+
+        await tap(tester, toggle(trackTitle));
+        await tester.enterText(field(warnLabel), '30');
+        await tester.enterText(field(alertLabel), '30');
+        await save(tester);
+
+        expect(
+          find.text(
+            'Alert time must be greater than the warning time (30 min).',
+          ),
+          findsWidgets,
+        );
+        expect(settingsController.lastSaveSucceeded, isFalse);
+      });
+
+      testWidgets('is disabled while geolocation is not required', (
+        tester,
+      ) async {
+        await pumpOrganizationSettingsScreen(tester, width: 1200);
+
+        await tap(tester, toggle(trackTitle));
+        await tap(tester, toggle('Require Device GPS Fix for Attendance'));
+
+        final tile = tester.widget<SwitchListTile>(toggle(trackTitle));
+        expect(tile.onChanged, isNull);
+        expect(tile.value, isFalse);
+        expect(find.textContaining('needs geolocation'), findsOneWidget);
+        expect(find.text(warnLabel), findsNothing);
+
+        await save(tester);
+        expect(
+          settingsController.organizationSettings!.trackLocationDuringShift,
+          isFalse,
+        );
+      });
+
+      testWidgets('renders on a phone without overflow', (tester) async {
+        await pumpOrganizationSettingsScreen(tester, width: 390, height: 844);
+        await tap(tester, toggle(trackTitle));
+        await tester.ensureVisible(find.text(alertLabel));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    });
+
     group('Shift sessions', () {
       Finder field(String label) => find.descendant(
         of: find.widgetWithText(AppTextField, label),

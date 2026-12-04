@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:workaxis/core/storage/attachment_storage.dart';
@@ -11,6 +13,7 @@ import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
 import 'package:workaxis/features/access/presentation/controllers/branch_context_controller.dart';
 import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
+import 'package:workaxis/features/location_alerts/domain/repositories/location_alerts_repository.dart';
 import 'package:workaxis/features/attendance/presentation/controllers/attendance_controller.dart';
 import 'package:workaxis/features/assets/presentation/controllers/assets_controller.dart';
 import 'package:workaxis/features/authentication/presentation/controllers/auth_controller.dart';
@@ -32,6 +35,10 @@ import 'package:workaxis/features/leaves/presentation/controllers/leaves_control
 import 'package:workaxis/features/leave_policy/presentation/controllers/leave_policy_controller.dart';
 import 'package:workaxis/features/off_site_work/presentation/controllers/off_site_work_controller.dart';
 import 'package:workaxis/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:workaxis/features/location_tracking/domain/services/shift_location_tracker.dart';
+import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_controller.dart';
+import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_off_site_listener.dart';
+import 'package:workaxis/features/push_notifications/presentation/controllers/push_notifications_controller.dart';
 
 /// Root WorkAxis application widget configuring providers, theming, and routing.
 ///
@@ -52,7 +59,7 @@ class WorkAxisApp extends StatefulWidget {
   State<WorkAxisApp> createState() => _WorkAxisAppState();
 }
 
-class _WorkAxisAppState extends State<WorkAxisApp> {
+class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
   late final AuthController _authController;
   late final AccessController _accessController;
   late final BranchContextController _branchController;
@@ -74,12 +81,15 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
   late final ReportsController _reportsController;
   late final PayslipsController _payslipsController;
   late final SettingsController _settingsController;
+  late final LocationTrackingController _locationTrackingController;
+  late final PushNotificationsController _pushController;
   late final SessionController _sessionController;
   late final GoRouter _router;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final repos = widget.repositories;
 
     _authController = AuthController(authRepository: repos.authRepository);
@@ -106,8 +116,27 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
     _branchDashboardController = BranchDashboardController(
       repository: repos.branchRepository,
     );
+    final tracking = repos.locationTracking;
+    _locationTrackingController = LocationTrackingController(
+      tracker: ShiftLocationTracker(
+        source: tracking.source,
+        notifier: tracking.notifier,
+        storage: tracking.storage,
+        reporter: tracking.reporter,
+        now: tracking.now,
+      ),
+      storage: tracking.storage,
+      notifier: tracking.notifier,
+      now: tracking.now,
+      isSupported: tracking.isSupported,
+    );
+    _pushController = PushNotificationsController(
+      services: repos.pushNotifications,
+      navigate: (route) => _router.go(route),
+    );
     _employeeController = EmployeeHomeController(
       repository: repos.employeeRepository,
+      sessionObserver: _locationTrackingController,
     );
     _branchManagementController = BranchManagementController(
       repository: repos.branchManagementRepository,
@@ -129,6 +158,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
     );
     _offSiteWorkController = OffSiteWorkController(
       repository: repos.offSiteWorkRepository,
+      progressListener: LocationTrackingOffSiteListener(
+        _locationTrackingController,
+      ),
     );
     _reportsController = ReportsController(repository: repos.reportsRepository);
     _payslipsController = PayslipsController(
@@ -166,6 +198,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
         ...branchScoped,
       ],
       branchScoped: branchScoped,
+      beforeSignOut: _pushController.beforeSignOut,
     );
 
     // Restore any previous session before the first redirect is evaluated.
@@ -177,10 +210,28 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
       branchController: _branchController,
       initialLocation: widget.initialLocation ?? AppRoutes.signIn,
     );
+
+    // Registers the phone for push once access resolves, and handles taps.
+    _accessController.addListener(_onAccessChanged);
+    unawaited(_pushController.start());
+  }
+
+  void _onAccessChanged() =>
+      _pushController.onAccessChanged(_accessController.accessContext);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Retry location reports that could not be sent while offline.
+    if (state == AppLifecycleState.resumed) {
+      _locationTrackingController.onAppResumed();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _accessController.removeListener(_onAccessChanged);
+    _pushController.dispose();
     _router.dispose();
     _sessionController.dispose();
     _authController.dispose();
@@ -193,6 +244,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
     _orgController.dispose();
     _branchDashboardController.dispose();
     _employeeController.dispose();
+    _locationTrackingController.dispose();
     _branchManagementController.dispose();
     _organizationMembersController.dispose();
     _assetsController.dispose();
@@ -221,6 +273,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
           value: widget.repositories.attachmentStorage,
         ),
         Provider<SessionController>.value(value: _sessionController),
+        Provider<PushNotificationsController>.value(value: _pushController),
         ChangeNotifierProvider<AuthController>.value(value: _authController),
         ChangeNotifierProvider<AccessController>.value(
           value: _accessController,
@@ -246,6 +299,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
         ChangeNotifierProvider<BranchDashboardController>.value(
           value: _branchDashboardController,
         ),
+        ChangeNotifierProvider<LocationTrackingController>.value(
+          value: _locationTrackingController,
+        ),
         ChangeNotifierProvider<EmployeeHomeController>.value(
           value: _employeeController,
         ),
@@ -264,6 +320,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> {
         // Screens create their own exception controllers from this.
         Provider<AttendanceExceptionsRepository>.value(
           value: widget.repositories.attendanceExceptionsRepository,
+        ),
+        Provider<LocationAlertsRepository>.value(
+          value: widget.repositories.locationAlertsRepository,
         ),
         ChangeNotifierProvider<ReturnsController>.value(
           value: _returnsController,

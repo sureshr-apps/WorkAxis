@@ -47,6 +47,15 @@ class AttendanceDaySummary {
       )
       .length;
 
+  /// Unauthorized outside time summed across the day's sessions.
+  int get unauthorizedOutsideSeconds => sessions.fold(
+    0,
+    (total, session) => total + session.unauthorizedOutsideSeconds,
+  );
+
+  int get outsideAlertCount =>
+      sessions.fold(0, (total, session) => total + session.outsideAlertCount);
+
   AttendanceStatus get status {
     if (sessions.any(
       (session) => session.status == AttendanceStatus.incomplete,

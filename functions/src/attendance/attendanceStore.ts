@@ -74,6 +74,12 @@ export function sessionStateData(input: {
   workDate: string;
   checkInAt: Date;
   deadlines: SessionDeadlines;
+  /**
+   * The phone is expected to report tracking from check-in (self check-in in
+   * an organization that tracks). A manager-recorded check-in expects none
+   * until the employee's phone reports.
+   */
+  trackingExpected?: boolean;
 }): DocumentData {
   return {
     employeeId: input.employeeId,
@@ -82,11 +88,18 @@ export function sessionStateData(input: {
     activeEntryId: input.entryId,
     workDateString: input.workDate,
     checkInAt: Timestamp.fromDate(input.checkInAt),
+    checkoutReminderAt: input.deadlines.reminderAt ? Timestamp.fromDate(input.deadlines.reminderAt) : null,
+    // Sessions without a reminder time never need the reminder.
+    reminderSent: input.deadlines.reminderAt === null,
     checkoutOverdueAt: input.deadlines.overdueAt ? Timestamp.fromDate(input.deadlines.overdueAt) : null,
     // Sessions without an overdue time never need the overdue flag.
     overdueFlagged: input.deadlines.overdueAt === null,
     sessionExpiresAt: Timestamp.fromDate(input.deadlines.expiresAt),
     limitFlagged: false,
+    trackingExpected: input.trackingExpected === true,
+    lastTrackedAt: Timestamp.fromDate(input.checkInAt),
+    trackingStatus: "unknown",
+    gapFlagged: false,
     updatedAt: FieldValue.serverTimestamp(),
   };
 }

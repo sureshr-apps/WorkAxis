@@ -16,6 +16,7 @@ import 'package:workaxis/features/employee_home/domain/models/employee_attendanc
 import 'package:workaxis/features/employee_home/domain/models/employee_home_summary.dart';
 import 'package:workaxis/features/employee_home/domain/repositories/employee_home_repository.dart';
 import 'package:workaxis/features/employee_home/domain/repositories/employee_home_simulator.dart';
+import 'package:workaxis/features/employee_home/domain/services/attendance_session_observer.dart';
 import 'package:workaxis/features/employee_home/presentation/models/checkout_notice.dart';
 
 enum EmployeeHomeStatus { initial, loading, loaded, error }
@@ -38,8 +39,14 @@ class EmployeeHomeController extends ChangeNotifier
   AttendanceAction? _processingAction;
   UserAccessContext? _access;
 
-  EmployeeHomeController({required this.repository, Now? now})
-    : _now = now ?? systemNow;
+  EmployeeHomeController({
+    required this.repository,
+    Now? now,
+    this.sessionObserver,
+  }) : _now = now ?? systemNow;
+
+  /// Follows the open session (e.g. shift location tracking); optional.
+  final AttendanceSessionObserver? sessionObserver;
 
   final Now _now;
   Timer? _ticker;
@@ -116,6 +123,7 @@ class EmployeeHomeController extends ChangeNotifier
       if (!_requests.isCurrent(token)) return;
       _summary = result;
       _syncTicker();
+      sessionObserver?.onSummaryChanged(result);
       _status = EmployeeHomeStatus.loaded;
     } catch (e, st) {
       if (!_requests.isCurrent(token)) return;
@@ -230,6 +238,7 @@ class EmployeeHomeController extends ChangeNotifier
       if (!_actionRequests.isCurrent(token)) return false;
       _summary = updated;
       _syncTicker();
+      sessionObserver?.onSummaryChanged(updated);
       _isActionProcessing = false;
       _processingAction = null;
       notifyListeners();
@@ -274,6 +283,7 @@ class EmployeeHomeController extends ChangeNotifier
     _status = EmployeeHomeStatus.initial;
     _summary = null;
     _syncTicker();
+    sessionObserver?.onSummaryChanged(null);
     _errorMessage = null;
     _actionErrorMessage = null;
     _isActionProcessing = false;

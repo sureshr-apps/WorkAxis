@@ -719,7 +719,13 @@ Organization pay settings are stored in
 pay and overtime off. Payroll reads effective schedule, compensation,
 attendance, and approved leave for the requested Asia/Kolkata calendar month.
 Hours-based pay caps regular payable hours at the scheduled daily duration;
-workday mode counts at most one full scheduled day for a valid punch. Approved
+workday mode counts at most one full scheduled day for a valid punch. Every
+calculation works out both: `dayBasedPay` (whole attended days, leave included)
+and `hourBasedPay` (attended hours, leave included). `basePay` is whichever of
+them the organization's basis selects, and `grossPay` is `basePay` plus the
+approved overtime pay (approved hours at the hourly rate, `salary / scheduled
+hours`, whichever the basis). `payableWorkdays` and `payableHours` are both
+filled in, and summaries carry the same two sums. Approved
 leave within the leave type's allowance is paid as a full scheduled day; leave
 beyond it is unpaid (see Leave policy below). Days before the joining date or
 after the relieving date (from `users/{uid}`) still count when the monthly
@@ -813,6 +819,150 @@ default 30), `overtimeReviewMinutes` (0-720, default 240) and
 defaults. Overtime cannot yet be approved in advance to extend the review
 window, and early-arrival, threshold and statutory overtime rules are not
 modelled.
+
+### Location tracking during a shift
+
+An optional organization setting makes the employee's Android phone check its
+position during a shift. The checking, the timers and the employee's warning
+all happen on the phone with no server calls; the server is called only to
+report. Settings in `organization_settings/{organizationId}`:
+`trackLocationDuringShift` (boolean, default false; it is only effective while
+`requireGeolocation` is not false), `locationWarningMinutes` (1-120, default
+10) and `locationAlertMinutes` (2-240, default 15, always greater than the
+warning). `getAttendanceSelfiePolicy` returns the three effective values with
+the rest of the attendance policy, so the phone learns them at check-in with no
+extra call. Both Employees and Branch Managers who record their own attendance
+are tracked.
+
+On the phone: from check-in to check-out a position is read about every 30
+seconds and compared with the branch geofence. A reading with poor accuracy
+(over 100 m) is ignored. Two outside readings in a row start an outside
+period; two inside readings in a row end it. Location services or permission
+switched off count as outside. Breaks and off-site assignments pause tracking.
+After `locationWarningMinutes` outside the employee gets a local notification.
+After `locationAlertMinutes` the phone reports. Outside periods shorter than
+that are never reported.
+
+| Operation | Who may call | Key vars | Response |
+| --- | --- | --- | --- |
+| `ReportLocationAlert` | Employee or Branch Manager with an open session | `outsideSince` (ISO), `reason` (`outside` \| `locationOff`), optional `latitude`+`longitude` (both or neither) and `accuracyMeters` | `{ alert: { id, status: "open" } }` |
+| `ReportLocationReturn` | The same employee | `alertId`, `returnedAt` (ISO) | `{ alert: { id, status: "closed", durationSeconds } }` |
+| `ReportTrackingHeartbeat` | Employee or Branch Manager | `status` (`inside` \| `outside` \| `unavailable` \| `paused`), `trackingSince` (ISO: when this continuous run of tracking began), `previousRunEndedAt?` (ISO: after a restart, when the previous run ended) | `{ tracking: "on" \| "off" \| "noSession", gap }` |
+| `ReviewLocationAlert` | Org Admin (own org); Branch Manager (active branch, employees only, never their own or another manager's) | `id`, `decision` (`authorize`, which needs a `note`, \| `unauthorize`), `note?`; Branch Manager supplies `activeBranchId` | `{ alert: { id, authorization, unauthorizedOutsideSeconds, outsideAlertCount } }` |
+
+`ReportLocationAlert` is refused unless tracking is on, the session is open,
+the period started after check-in and not in the future, and it lasted about
+the alert time (a minute of slack). The alert id is derived from the employee,
+session and start time, so a retried report is the same alert. A new report
+closes an earlier open period of the session whose return the phone never
+reported (end estimated). `ReportLocationReturn` clamps the end between the
+start and now and is idempotent.
+
+`ReportLocationReturn` also takes an optional boolean `estimated`, set when the
+phone could not see the real end (it was off or the app was closed): the end is
+then the last time it was known to be outside, and the alert is marked
+`endEstimated`. `reason` can also be `mockedLocation`: Android reported the
+position as coming from a mock-location app, which counts as outside.
+
+**Interrupted tracking (force-stop, shutdown, restart, killed app).** While
+tracking, the phone sends a heartbeat about every 10 minutes (`trackingHeartbeatMinutes`
+in the attendance policy), also while paused for a break or an off-site
+assignment. Each says when the phone's current continuous run of tracking began;
+after a restart it also says when the previous run ended. The server compares
+that with the last heartbeat time (its own clock):
+
+- A run that began before the last heartbeat covers it: the phone only had no
+  signal, so there is no gap, however long the silence.
+- Otherwise the break from where the previous run ended (else the last
+  heartbeat) to where this run began is a gap. A gap of at least the alert
+  time becomes a closed `kind: "gap"` alert with `reason: "trackingInterrupted"`.
+  The first heartbeat of a session (for example after a manager recorded the
+  check-in) only starts the watch, and a session last seen paused is exempt.
+- If the phone never comes back, the 15-minute sweep opens an **open** gap
+  alert for any tracked session silent for the alert time plus one heartbeat
+  (25 minutes by default), starting at the last heartbeat. The next heartbeat
+  closes it with the real gap, or voids it (`status: "voided"`, not shown) if the
+  run turns out to have been continuous. A check-out closes a gap still open at
+  that moment with an estimated end.
+- Self check-in in an organization that tracks marks the session as expected to
+  report from check-in, so a phone that never starts tracking (declined consent,
+  app killed right away) is flagged too.
+
+Whether a gap adds to the unauthorized total is a per-organization choice:
+`countTrackingGapsAsUnauthorized` (default true). It is read when the gap
+closes and stored on the alert as `counted`; when false the manager still sees
+the gap but it adds nothing. Managers authorize gaps like any other period (a
+flat battery, say). None of this needs the phone to be reachable: the server
+detects a silent phone itself.
+
+Alerts are `location_alerts/{id}` documents with `kind` (`outside` \| `gap`),
+`status` (`open` \| `closed` \| `voided`),
+`reason`, `outsideSince`, `endedAt`, `endEstimated`, `durationSeconds`, `counted`,
+`authorization` (`pending` \| `authorized` \| `unauthorized`), the last known
+position of the report and the review fields. Only the alert, never a trail of
+positions, is stored. Rules: read by the employee, the Org Admin, and a Branch
+Manager of the branch for employees' alerts only; written only by these
+operations. A check-out, or closing a session over its limit, closes any alert
+still open at that time with `endEstimated: true`.
+
+The attendance entry carries the session's unauthorized time outside:
+`unauthorizedOutsideSeconds` and `outsideAlertCount`, the closed alerts a
+manager has not authorized (and, for gaps, only when the organization counts
+gaps). Authorizing a period removes it from the total
+(and "unauthorize" puts it back). This is tracking only: it does not change
+attendance status or pay.
+
+### Push notifications
+
+The server sends push notifications (Firebase Cloud Messaging) to the Android
+app for events that need a person. The in-app screens and lists stay the
+record: a push only prompts. A phone registers after sign-in and the server
+keeps its token in `device_tokens/{hash of the token}` (`uid`, `organizationId`,
+`role`, `platform`, `appVersion`, timestamps). Clients cannot read or write
+that collection; `firestore.rules` has no rule for it, so it is closed.
+
+| Operation | Who may call | Key vars | Response |
+| --- | --- | --- | --- |
+| `RegisterDeviceToken` | Employee, Branch Manager, Org Admin | `token`, `platform` (`android`), `appVersion?` | `{ registered: true }` |
+| `UnregisterDeviceToken` | The same roles | `token` | `{ removed }` (only the caller's own phone) |
+
+A token belongs to one user: registering it again for another user (a shared
+phone) moves it. A user keeps at most 10 phones; the least recently updated are
+dropped. FCM tokens it reports as invalid are deleted when a send fails.
+Platform roles are not notified.
+
+Sending is best-effort and happens after the action has committed. A failure to
+find recipients or to send is logged (never the message or the token) and never
+changes the result of the action. Each message has a title and body and
+`data: { type, route }` with the Android channel `workaxis_alerts`. The route is
+chosen per recipient role, so a manager and an employee tapping the same kind
+of notification land on their own screens. Notifications carry names, counts
+and times only, never coordinates.
+
+| Event | Goes to | Sent by |
+| --- | --- | --- |
+| Check-out reminder (`checkoutReminderMinutes` after the shift) | The employee | 15-minute sweep, once per session |
+| Check-out overdue | The employee and the branch's managers and admins | Sweep |
+| Session limit exceeded | The employee and the branch's managers and admins | Sweep |
+| Check-out correction requested (also when an over-limit session is closed) | Branch managers and Org Admins | `RequestCheckoutCorrection`, `CloseSessionWithCorrection` |
+| Correction approved or rejected | The employee | `ReviewCheckoutCorrection` |
+| Overtime waiting for approval | Branch managers and Org Admins | Check-out, and a correction approved without an overtime decision |
+| Overtime approved or rejected | The employee | `ReviewOvertime`, or the overtime decision made with a correction |
+| Outside the geofence, location off, fake location | Branch managers and Org Admins; a Branch Manager's own alert to Org Admins only | `ReportLocationAlert` |
+| Tracking interrupted | Same as above | `ReportTrackingHeartbeat` and the sweep |
+| Leave request submitted | Branch managers and Org Admins (a Branch Manager's own request: Org Admins only) | `SubmitLeaveRequest` |
+| Leave decided | The applicant | `ReviewLeaveRequest` |
+| Return submitted | Branch managers and Org Admins | `SubmitReturn`, `SubmitReturnBatch` |
+| Return decided | The submitter | `UpdateReturnRecordReview`, `UpdateReturnRecordStatus` |
+| Off-site work assigned | The assignee | `CreateOffSiteWorkAssignment` |
+| Off-site work completed or unable to complete | The manager who assigned it | `RecordOffSiteWorkMilestone` |
+
+The person who caused an event is never notified about it. A retried request
+(same `requestId`) that finds the first attempt's result does not notify again.
+The sweep keeps `checkoutReminderAt` and `reminderSent` on the session state
+(sessions open before this existed get no reminder). Overtime that comes from
+finished off-site work is not announced by push yet. The employee's on-phone
+location warning stays a local notification: it must work with no server call.
 
 ### Leave policy and paid leave
 

@@ -15,6 +15,9 @@ import type { OperationContext, OperationRegistry } from "../operation";
 import { nestBranchRef, RETURN_MANAGER_FIELDS, returnCols } from "../projections";
 import { insertReturningId, paged, Query, raw, select, selectOne } from "../sql";
 import { optEnum, optText, pageVars, parseDate, reqId } from "../vars";
+import * as msg from "../../notifications/messages";
+import { pushTo } from "../../notifications/notify";
+import { managersOf, recipientFor } from "../../notifications/recipients";
 
 type Row = Record<string, unknown>;
 
@@ -112,7 +115,7 @@ const requireActiveBranchOf = (db: SqlExecutor, branchId: string, orgId: string 
   requireActiveBranch(db, branchId, orgId, () => denied("Branch not found or inactive."));
 
 async function review(
-  { db, actor }: OperationContext,
+  { db, actor, notifier }: OperationContext,
   vars: Row,
   withNotes: boolean,
 ): Promise<unknown> {
@@ -120,7 +123,8 @@ async function review(
   const status = reqEnum(vars, "status", ["approved", "rejected"] as const);
   const id = reqId(vars, "id");
   const notes = withNotes ? optText(vars, "reviewerNotes") : undefined;
-  return db.transaction(async (tx) => {
+  let submitterUid: string | null = null;
+  const result = await db.transaction(async (tx) => {
     const reviewer = await findMe(tx, actor.uid);
     if (!reviewer) throw denied("Reviewer not found.");
     const existing = await selectOne<{
@@ -164,8 +168,14 @@ async function review(
       [id, status, notes ?? null, actor.uid, reviewer.fullName],
     );
     if (!rows[0]) throw denied("Return not found, already reviewed, or access denied.");
+    submitterUid = existing.submitterUid;
     return { returnRecord_update: { id: rows[0].id } };
   });
+  const toNotify = submitterUid as string | null;
+  if (toNotify) {
+    await pushTo({ db, notifier }, () => recipientFor(db, toNotify), msg.returnDecided(status === "approved"));
+  }
+  return result;
 }
 
 async function updateReturnRecord(
@@ -316,7 +326,7 @@ async function priorLines(db: SqlExecutor, key: string) {
  * returns the lines the first attempt saved instead of saving them again.
  */
 async function submitLines(
-  { db, actor }: OperationContext,
+  { db, actor, notifier }: OperationContext,
   vars: Row,
   branchId: string,
   header: ReturnType<typeof billHeader>,
@@ -326,9 +336,11 @@ async function submitLines(
   const orgId = actor.organizationId;
   if (!orgId) throw denied();
   const creation = creationKey(actor, vars, { branchId, header, lines });
-  return idempotentCreate(db, creation, priorLines, () => db.transaction(async (tx) => {
+  let submitterName: string | null = null;
+  const submitted = await idempotentCreate(db, creation, priorLines, () => db.transaction(async (tx) => {
     const me = await findMe(tx, actor.uid);
     if (!me) throw notFound("Member not found.");
+    submitterName = me.fullName;
     await requireActiveBranchOf(tx, branchId, orgId);
     const inserted: { id: string }[] = [];
     for (const [index, line] of lines.entries()) {
@@ -349,6 +361,14 @@ async function submitLines(
     }
     return inserted;
   }));
+  const name = submitterName as string | null;
+  // Only a new submission notifies; a retried one finds the first attempt's rows.
+  if (name !== null) {
+    await pushTo({ db, notifier },
+      () => managersOf(db, orgId, branchId, { excludeUid: actor.uid }),
+      msg.returnSubmitted(name));
+  }
+  return submitted;
 }
 
 /** The list scopes shared by the paged list and count operations. */

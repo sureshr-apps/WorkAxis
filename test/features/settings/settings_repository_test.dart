@@ -21,6 +21,10 @@ const _org = OrganizationSettings(
   dailyDigest: false,
   returnAlerts: true,
   requireEmployeeAssetAcknowledgement: true,
+  trackLocationDuringShift: true,
+  locationWarningMinutes: 5,
+  locationAlertMinutes: 20,
+  countTrackingGapsAsUnauthorized: false,
   operationsEmail: 'ops@acme.example',
   emergencyPhone: '+919876543210',
 );
@@ -152,6 +156,10 @@ void main() {
       expect(data['updatedBy'], 'user-oa-01');
       expect(data['requireEmployeeAssetAcknowledgement'], isTrue);
       expect(data['requireAttendanceSelfie'], isTrue);
+      expect(data['trackLocationDuringShift'], isTrue);
+      expect(data['locationWarningMinutes'], 5);
+      expect(data['locationAlertMinutes'], 20);
+      expect(data['countTrackingGapsAsUnauthorized'], isFalse);
       expect(data['updatedAt'], isA<Timestamp>());
     });
 
@@ -181,8 +189,27 @@ void main() {
         );
         expect(loaded.requireEmployeeAssetAcknowledgement, isTrue);
         expect(loaded.requireAttendanceSelfie, isTrue);
+        expect(loaded.trackLocationDuringShift, isFalse);
+        expect(loaded.locationWarningMinutes, 10);
+        expect(loaded.locationAlertMinutes, 15);
+        // Absent means the organization counts tracking gaps.
+        expect(loaded.countTrackingGapsAsUnauthorized, isTrue);
       },
     );
+
+    test('the gap switch round-trips on and off', () async {
+      for (final value in [false, true]) {
+        await repo.saveOrganizationSettings(
+          access: orgAdminAccess(),
+          settings: _org.copyWith(countTrackingGapsAsUnauthorized: value),
+        );
+        expect(
+          (await repo.getOrganizationSettings(access: orgAdminAccess()))
+              .countTrackingGapsAsUnauthorized,
+          value,
+        );
+      }
+    });
   });
 
   group('SettingsValidators', () {
@@ -222,6 +249,70 @@ void main() {
         SettingsValidators.organization(withGrace(121)),
         contains(SettingsField.gracePeriod),
       );
+    });
+
+    group('location tracking', () {
+      OrganizationSettings withTimes(int warning, int alert) =>
+          OrganizationSettings.defaults.copyWith(
+            locationWarningMinutes: warning,
+            locationAlertMinutes: alert,
+          );
+
+      test('defaults are off, 10 and 15 minutes', () {
+        const d = OrganizationSettings.defaults;
+        expect(d.trackLocationDuringShift, isFalse);
+        expect(d.locationWarningMinutes, 10);
+        expect(d.locationAlertMinutes, 15);
+        expect(SettingsValidators.organization(d), isEmpty);
+      });
+
+      test('warning must be 1-120 and alert 2-240 minutes', () {
+        expect(SettingsValidators.organization(withTimes(1, 2)), isEmpty);
+        expect(SettingsValidators.organization(withTimes(120, 240)), isEmpty);
+        expect(
+          SettingsValidators.organization(withTimes(0, 15)),
+          contains(SettingsField.locationWarning),
+        );
+        expect(
+          SettingsValidators.organization(withTimes(121, 200)),
+          contains(SettingsField.locationWarning),
+        );
+        expect(
+          SettingsValidators.organization(withTimes(10, 1)),
+          contains(SettingsField.locationAlert),
+        );
+        expect(
+          SettingsValidators.organization(withTimes(10, 241)),
+          contains(SettingsField.locationAlert),
+        );
+      });
+
+      test('alert must be greater than warning, with a clear message', () {
+        for (final (warning, alert) in [(15, 15), (20, 10)]) {
+          final errors = SettingsValidators.organization(
+            withTimes(warning, alert),
+          );
+          expect(errors.keys, [SettingsField.locationAlert]);
+          expect(
+            errors[SettingsField.locationAlert],
+            'Alert time must be greater than the warning time '
+            '($warning min).',
+          );
+        }
+        expect(SettingsValidators.organization(withTimes(14, 15)), isEmpty);
+      });
+
+      test('copyWith and equality cover the location settings', () {
+        final changed = OrganizationSettings.defaults.copyWith(
+          trackLocationDuringShift: true,
+        );
+        expect(changed, isNot(OrganizationSettings.defaults));
+        expect(changed.hashCode, isNot(OrganizationSettings.defaults.hashCode));
+        expect(
+          changed.copyWith(trackLocationDuringShift: false),
+          OrganizationSettings.defaults,
+        );
+      });
     });
 
     test('session timeout and lockout attempts ranges', () {

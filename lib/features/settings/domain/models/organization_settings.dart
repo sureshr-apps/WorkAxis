@@ -31,6 +31,10 @@ class OrganizationSettings {
     this.checkoutReminderMinutes = 30,
     this.overtimeReviewMinutes = 240,
     this.maxSessionHours = 16,
+    this.trackLocationDuringShift = false,
+    this.locationWarningMinutes = 10,
+    this.locationAlertMinutes = 15,
+    this.countTrackingGapsAsUnauthorized = true,
     this.operationsEmail,
     this.emergencyPhone,
   });
@@ -48,6 +52,10 @@ class OrganizationSettings {
     requireBranchManagerAttendance: false,
     payCalculationBasis: PayCalculationBasis.hours,
     overtimeEnabled: false,
+    trackLocationDuringShift: false,
+    locationWarningMinutes: 10,
+    locationAlertMinutes: 15,
+    countTrackingGapsAsUnauthorized: true,
   );
 
   /// Geofence radius used when a branch has no positive radius configured.
@@ -77,6 +85,22 @@ class OrganizationSettings {
 
   /// After this long an open session is closed as a missing check-out.
   final int maxSessionHours;
+
+  /// Whether phones watch the employee's position from check-in to check-out.
+  /// Only effective while [requireGeolocation] is on.
+  final bool trackLocationDuringShift;
+
+  /// Minutes outside the branch before the employee is warned.
+  final int locationWarningMinutes;
+
+  /// Minutes outside the branch before the manager is alerted; always greater
+  /// than [locationWarningMinutes].
+  final int locationAlertMinutes;
+
+  /// Whether a period when tracking was interrupted (phone off, app closed)
+  /// adds to the unauthorized total unless a manager authorizes it. When off,
+  /// managers still see it but it adds nothing.
+  final bool countTrackingGapsAsUnauthorized;
   final String? operationsEmail;
   final String? emergencyPhone;
 
@@ -96,6 +120,10 @@ class OrganizationSettings {
     int? checkoutReminderMinutes,
     int? overtimeReviewMinutes,
     int? maxSessionHours,
+    bool? trackLocationDuringShift,
+    int? locationWarningMinutes,
+    int? locationAlertMinutes,
+    bool? countTrackingGapsAsUnauthorized,
     String? operationsEmail,
     String? emergencyPhone,
   }) => OrganizationSettings(
@@ -119,6 +147,13 @@ class OrganizationSettings {
         checkoutReminderMinutes ?? this.checkoutReminderMinutes,
     overtimeReviewMinutes: overtimeReviewMinutes ?? this.overtimeReviewMinutes,
     maxSessionHours: maxSessionHours ?? this.maxSessionHours,
+    trackLocationDuringShift:
+        trackLocationDuringShift ?? this.trackLocationDuringShift,
+    locationWarningMinutes:
+        locationWarningMinutes ?? this.locationWarningMinutes,
+    locationAlertMinutes: locationAlertMinutes ?? this.locationAlertMinutes,
+    countTrackingGapsAsUnauthorized:
+        countTrackingGapsAsUnauthorized ?? this.countTrackingGapsAsUnauthorized,
     operationsEmail: operationsEmail ?? this.operationsEmail,
     emergencyPhone: emergencyPhone ?? this.emergencyPhone,
   );
@@ -142,6 +177,11 @@ class OrganizationSettings {
       other.checkoutReminderMinutes == checkoutReminderMinutes &&
       other.overtimeReviewMinutes == overtimeReviewMinutes &&
       other.maxSessionHours == maxSessionHours &&
+      other.trackLocationDuringShift == trackLocationDuringShift &&
+      other.locationWarningMinutes == locationWarningMinutes &&
+      other.locationAlertMinutes == locationAlertMinutes &&
+      other.countTrackingGapsAsUnauthorized ==
+          countTrackingGapsAsUnauthorized &&
       other.operationsEmail == operationsEmail &&
       other.emergencyPhone == emergencyPhone;
 
@@ -162,6 +202,10 @@ class OrganizationSettings {
     checkoutReminderMinutes,
     overtimeReviewMinutes,
     maxSessionHours,
+    trackLocationDuringShift,
+    locationWarningMinutes,
+    locationAlertMinutes,
+    countTrackingGapsAsUnauthorized,
     operationsEmail,
     emergencyPhone,
   ]);

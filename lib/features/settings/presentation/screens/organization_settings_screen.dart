@@ -8,6 +8,7 @@ import 'package:workaxis/features/leave_policy/presentation/widgets/leave_policy
 import 'package:workaxis/features/settings/domain/models/organization_settings.dart';
 import 'package:workaxis/features/settings/domain/validators/settings_validators.dart';
 import 'package:workaxis/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:workaxis/features/settings/presentation/widgets/location_tracking_settings_section.dart';
 import 'package:workaxis/features/settings/presentation/widgets/settings_page.dart';
 import 'package:workaxis/features/settings/presentation/widgets/settings_section_card.dart';
 import 'package:workaxis/features/settings/presentation/widgets/shift_session_settings_section.dart';
@@ -30,6 +31,8 @@ class _OrganizationSettingsScreenState
   final _checkoutReminderController = TextEditingController();
   final _overtimeReviewController = TextEditingController();
   final _maxSessionController = TextEditingController();
+  final _locationWarningController = TextEditingController();
+  final _locationAlertController = TextEditingController();
 
   bool _allowBreaks = OrganizationSettings.defaults.allowBreaks;
   bool _requireGeolocation = OrganizationSettings.defaults.requireGeolocation;
@@ -44,6 +47,10 @@ class _OrganizationSettingsScreenState
   PayCalculationBasis _payCalculationBasis =
       OrganizationSettings.defaults.payCalculationBasis;
   bool _overtimeEnabled = OrganizationSettings.defaults.overtimeEnabled;
+  bool _trackLocationDuringShift =
+      OrganizationSettings.defaults.trackLocationDuringShift;
+  bool _countTrackingGaps =
+      OrganizationSettings.defaults.countTrackingGapsAsUnauthorized;
 
   /// The loaded settings the form fields were last populated from.
   OrganizationSettings? _populatedFrom;
@@ -71,6 +78,10 @@ class _OrganizationSettingsScreenState
     _checkoutReminderController.text = '${settings.checkoutReminderMinutes}';
     _overtimeReviewController.text = '${settings.overtimeReviewMinutes}';
     _maxSessionController.text = '${settings.maxSessionHours}';
+    _locationWarningController.text = '${settings.locationWarningMinutes}';
+    _locationAlertController.text = '${settings.locationAlertMinutes}';
+    _trackLocationDuringShift = settings.trackLocationDuringShift;
+    _countTrackingGaps = settings.countTrackingGapsAsUnauthorized;
     _allowBreaks = settings.allowBreaks;
     _requireGeolocation = settings.requireGeolocation;
     _dailyDigest = settings.dailyDigest;
@@ -92,6 +103,10 @@ class _OrganizationSettingsScreenState
     checkoutReminderMinutes: _intOrInvalid(_checkoutReminderController),
     overtimeReviewMinutes: _intOrInvalid(_overtimeReviewController),
     maxSessionHours: _intOrInvalid(_maxSessionController),
+    trackLocationDuringShift: _trackLocationDuringShift && _requireGeolocation,
+    locationWarningMinutes: _intOrInvalid(_locationWarningController),
+    locationAlertMinutes: _intOrInvalid(_locationAlertController),
+    countTrackingGapsAsUnauthorized: _countTrackingGaps,
     allowBreaks: _allowBreaks,
     requireGeolocation: _requireGeolocation,
     dailyDigest: _dailyDigest,
@@ -123,6 +138,8 @@ class _OrganizationSettingsScreenState
     _checkoutReminderController.dispose();
     _overtimeReviewController.dispose();
     _maxSessionController.dispose();
+    _locationWarningController.dispose();
+    _locationAlertController.dispose();
     super.dispose();
   }
 
@@ -361,6 +378,23 @@ class _OrganizationSettingsScreenState
           checkoutReminderController: _checkoutReminderController,
           overtimeReviewController: _overtimeReviewController,
           maxSessionController: _maxSessionController,
+          errors: errors,
+          onChanged: _edited,
+        ),
+        LocationTrackingSettingsSection(
+          requireGeolocation: _requireGeolocation,
+          trackLocation: _trackLocationDuringShift,
+          onTrackChanged: (value) {
+            setState(() => _trackLocationDuringShift = value);
+            _edited();
+          },
+          countTrackingGaps: _countTrackingGaps,
+          onCountTrackingGapsChanged: (value) {
+            setState(() => _countTrackingGaps = value);
+            _edited();
+          },
+          warningController: _locationWarningController,
+          alertController: _locationAlertController,
           errors: errors,
           onChanged: _edited,
         ),
