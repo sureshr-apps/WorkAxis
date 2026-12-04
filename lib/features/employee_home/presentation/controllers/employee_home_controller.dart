@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:workaxis/core/errors/app_exceptions.dart';
 import 'package:workaxis/core/errors/user_message.dart';
 import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/state/request_generation.dart';
 import 'package:workaxis/core/state/safe_notifier.dart';
 import 'package:workaxis/core/time/clock.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
+import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart'
+    show AttendanceEntry;
+import 'package:workaxis/features/attendance/domain/services/checkout_stage.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_state.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_policy.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_home_summary.dart';
@@ -30,6 +34,7 @@ class EmployeeHomeController extends ChangeNotifier
   String? _errorMessage;
   String? _actionErrorMessage;
   bool _isActionProcessing = false;
+  bool _actionHitSessionLimit = false;
   AttendanceAction? _processingAction;
   UserAccessContext? _access;
 
@@ -66,6 +71,22 @@ class EmployeeHomeController extends ChangeNotifier
   /// The running-session ticker keeps it current.
   CheckoutNotice? get checkoutNotice =>
       CheckoutNotice.of(_summary?.attendanceEntry, _now());
+
+  /// The open session when it has passed its maximum length (flagged by the
+  /// server or past its stored expiry), measured now; otherwise null. Check
+  /// Out and breaks are refused for it, so the employee is asked when they
+  /// left instead.
+  AttendanceEntry? get sessionLimitExceededEntry {
+    final entry = _summary?.attendanceEntry;
+    if (entry == null || !entry.isOpen) return null;
+    return entry.checkoutStageAt(_now()) == CheckoutStage.limitExceeded
+        ? entry
+        : null;
+  }
+
+  /// Whether the last attendance action was refused because the open session
+  /// passed its maximum length (the server's clock decides).
+  bool get actionHitSessionLimit => _actionHitSessionLimit;
 
   /// Failure from the last load attempt.
   String? get errorMessage => _errorMessage;
@@ -201,6 +222,7 @@ class EmployeeHomeController extends ChangeNotifier
     _isActionProcessing = true;
     _processingAction = action;
     _actionErrorMessage = null;
+    _actionHitSessionLimit = false;
     notifyListeners();
 
     try {
@@ -214,6 +236,7 @@ class EmployeeHomeController extends ChangeNotifier
       return true;
     } catch (e, st) {
       if (!_actionRequests.isCurrent(token)) return false;
+      _actionHitSessionLimit = e is SessionLimitExceededException;
       _actionErrorMessage = userMessageFor(e, st, fallback: fallback);
       _isActionProcessing = false;
       _processingAction = null;
@@ -254,6 +277,7 @@ class EmployeeHomeController extends ChangeNotifier
     _errorMessage = null;
     _actionErrorMessage = null;
     _isActionProcessing = false;
+    _actionHitSessionLimit = false;
     _processingAction = null;
     _access = null;
     notifyListeners();

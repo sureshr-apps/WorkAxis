@@ -1,5 +1,6 @@
 import { MAX_GPS_ACCURACY_METERS } from "../config";
-import { precondition } from "../errors";
+import { DomainError, precondition } from "../errors";
+import { SESSION_LIMIT_EXCEEDED } from "./sessionPolicy";
 import { evaluateGeofence, type LatLng } from "../geo/distance";
 
 export type PunchKind = "checkIn" | "checkOut" | "breakStart" | "breakEnd";
@@ -25,6 +26,23 @@ export function assertScheduledWorkday(
   const day = new Date(`${workDate}T00:00:00.000Z`).getUTCDay();
   if (weeklyDaysOff.includes(day)) {
     throw precondition("Attendance punches are not available on your weekly day off.");
+  }
+}
+
+/**
+ * Past the maximum session length no check-out or break is recorded: the app
+ * asks the employee when they left and sends a correction instead
+ * (CloseSessionWithCorrection). The result does not depend on whether the
+ * background sweep has flagged the session yet.
+ */
+export function assertWithinSessionLimit(kind: PunchKind, expiresAt: Date | null, now: Date): void {
+  if (kind === "checkIn" || !expiresAt) return;
+  if (now.getTime() > expiresAt.getTime()) {
+    throw new DomainError(
+      "failed-precondition",
+      "Your session passed the maximum length. Tell us when you left to close it.",
+      { reason: SESSION_LIMIT_EXCEEDED },
+    );
   }
 }
 

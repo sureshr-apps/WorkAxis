@@ -14,6 +14,9 @@ enum CheckoutStage {
   /// Open past the overtime allowance: flagged for the manager.
   overdue,
 
+  /// Open past the maximum session length: Check Out asks when they left.
+  limitExceeded,
+
   /// Closed by the system without a check-out; needs a correction.
   missing,
 }
@@ -29,6 +32,10 @@ extension CheckoutStageOf on AttendanceEntry {
     }
     if (checkOutAt != null || checkInAt == null) {
       return CheckoutStage.checkedOut;
+    }
+    if (checkoutStatus == CheckoutStatus.limitExceeded ||
+        _reached(sessionExpiresAt, now)) {
+      return CheckoutStage.limitExceeded;
     }
     if (checkoutStatus == CheckoutStatus.overdue ||
         _reached(checkoutOverdueAt, now)) {

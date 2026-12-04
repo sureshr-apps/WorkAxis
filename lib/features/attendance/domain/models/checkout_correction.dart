@@ -15,6 +15,7 @@ class CheckoutCorrection {
     required this.reason,
     required this.status,
     this.checkInAt,
+    this.scheduledHours,
     this.recordedCheckOutAt,
     this.createdAt,
     this.reviewedBy,
@@ -31,6 +32,9 @@ class CheckoutCorrection {
   /// The shift date of the corrected session.
   final DateTime workDate;
   final DateTime? checkInAt;
+
+  /// The session's scheduled hours, to estimate overtime before approving.
+  final double? scheduledHours;
 
   /// The late check-out recorded before the correction (null when missing).
   final DateTime? recordedCheckOutAt;

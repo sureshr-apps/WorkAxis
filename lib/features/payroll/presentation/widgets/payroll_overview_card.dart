@@ -111,7 +111,7 @@ class PayrollOverviewCard extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Total gross pay for $employeeCount ${employeeCount == 1 ? 'employee' : 'employees'}',
+              'Total gross pay for $employeeCount ${employeeCount == 1 ? 'person' : 'people'}',
               style: AppTypography.bodySmall.copyWith(
                 color: AppColors.onSurfaceVariant,
               ),

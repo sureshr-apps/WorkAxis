@@ -94,6 +94,64 @@ class MockAttendanceExceptionsRepository
   }
 
   @override
+  Future<void> closeSessionWithCorrection({
+    required UserAccessContext access,
+    required DateTime checkOutAt,
+    required String reason,
+  }) async {
+    final uid = AttendanceExceptionsScope.requester(access);
+    final now = _now();
+    final index = _entries.indexWhere((e) => e.employeeId == uid && e.isOpen);
+    if (index < 0) {
+      throw const DatabaseException(
+        'No open session.',
+        userMessage: 'You have no open attendance session.',
+      );
+    }
+    final entry = _entries[index];
+    final expiresAt = entry.sessionExpiresAt;
+    if (expiresAt == null || !now.isAfter(expiresAt)) {
+      throw const DatabaseException(
+        'Session within limit.',
+        userMessage: 'Your session is within its limit. Check out normally.',
+      );
+    }
+    final checkInAt = entry.checkInAt!;
+    if (!checkOutAt.isAfter(checkInAt) || checkOutAt.isAfter(now)) {
+      throw const DatabaseException(
+        'Invalid correction time.',
+        userMessage: 'The check-out time must be after the check-in and not in the future.',
+      );
+    }
+    final id = 'corr-mock-${++_sequence}';
+    _corrections.add(
+      CheckoutCorrection(
+        id: id,
+        entryId: entry.id,
+        organizationId: entry.organizationId,
+        branchId: entry.branchId,
+        employeeId: entry.employeeId,
+        employeeName: entry.employeeName,
+        workDate: entry.workDate,
+        checkInAt: checkInAt,
+        scheduledHours: entry.scheduledHours,
+        requestedCheckOutAt: checkOutAt,
+        reason: reason.trim(),
+        status: CorrectionStatus.pending,
+        createdAt: now,
+      ),
+    );
+    _entries[index] = entry.copyWith(
+      status: AttendanceStatus.incomplete,
+      checkoutStatus: CheckoutStatus.missing,
+      sessionClosedAt: now,
+      reviewStatus: AttendanceReviewStatus.needsReview,
+      correctionStatus: CorrectionStatus.pending,
+      correctionId: id,
+    );
+  }
+
+  @override
   Future<List<CheckoutCorrection>> getPendingCorrections({
     required UserAccessContext access,
     String? activeBranchId,
@@ -117,6 +175,8 @@ class MockAttendanceExceptionsRepository
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
+    OvertimeDecision? overtimeDecision,
+    double? approvedOvertimeHours,
   }) async {
     final pending = await getPendingCorrections(
       access: access,
@@ -126,7 +186,8 @@ class MockAttendanceExceptionsRepository
     if (correction == null) {
       throw const NotFoundException('Correction request not found.');
     }
-    final status = decision == CorrectionDecision.approve
+    final approve = decision == CorrectionDecision.approve;
+    final status = approve
         ? CorrectionStatus.approved
         : CorrectionStatus.rejected;
     _corrections = [
@@ -141,6 +202,7 @@ class MockAttendanceExceptionsRepository
             employeeName: c.employeeName,
             workDate: c.workDate,
             checkInAt: c.checkInAt,
+            scheduledHours: c.scheduledHours,
             recordedCheckOutAt: c.recordedCheckOutAt,
             requestedCheckOutAt: c.requestedCheckOutAt,
             reason: c.reason,
@@ -151,10 +213,43 @@ class MockAttendanceExceptionsRepository
         else
           c,
     ];
+    // Like the server, overtime is decided only with an approval; null
+    // leaves it as it was (pending, decided later). The mock's potential is
+    // the entry's, else the correction's estimate; approved hours are capped.
+    final overtime = approve ? overtimeDecision : null;
+    double cappedHours(AttendanceEntry e) {
+      var potential = e.potentialOvertimeHours;
+      final checkIn = correction.checkInAt;
+      final scheduled = correction.scheduledHours;
+      if (potential <= 0 && checkIn != null && scheduled != null) {
+        final worked =
+            correction.requestedCheckOutAt.difference(checkIn).inMinutes / 60;
+        final estimate = ((worked - scheduled) * 100).round() / 100;
+        potential = estimate > 0 ? estimate : 0.0;
+      }
+      final hours = approvedOvertimeHours ?? potential;
+      return hours < potential ? hours : potential;
+    }
+
     _entries = [
       for (final e in _entries)
-        if (e.id == correction.entryId)
+        if (e.id == correction.entryId && !approve)
           e.copyWith(correctionStatus: status)
+        else if (e.id == correction.entryId)
+          e.copyWith(
+            correctionStatus: status,
+            status: AttendanceStatus.present,
+            checkoutStatus: CheckoutStatus.corrected,
+            reviewStatus: AttendanceReviewStatus.verified,
+            overtimeStatus: switch (overtime) {
+              OvertimeDecision.approve => OvertimeStatus.approved,
+              OvertimeDecision.reject => OvertimeStatus.rejected,
+              null => null,
+            },
+            approvedOvertimeHours: overtime == OvertimeDecision.approve
+                ? cappedHours(e)
+                : null,
+          )
         else
           e,
     ];

@@ -32,11 +32,19 @@ extension AttendanceSessionPresentation on AttendanceEntry {
       ? CheckoutStatus.corrected
       : checkoutStatus;
 
-  /// Whether the system closed this session without a check-out.
+  /// Whether the session was closed without a check-out (by the employee
+  /// telling us when they left, or by an older system closure). A corrected
+  /// session is no longer missing even before its check-out time arrives.
   bool get isMissingCheckout =>
       checkOutAt == null &&
+      effectiveCheckoutStatus != CheckoutStatus.corrected &&
       (effectiveCheckoutStatus == CheckoutStatus.missing ||
           sessionClosedAt != null);
+
+  /// Whether the session is still open past the maximum session length,
+  /// waiting for the employee to check out and say when they left.
+  bool get isLimitExceeded =>
+      isOpen && effectiveCheckoutStatus == CheckoutStatus.limitExceeded;
 
   CheckoutStateDisplay? get checkoutStateDisplay {
     if (isMissingCheckout) {
@@ -45,10 +53,19 @@ extension AttendanceSessionPresentation on AttendanceEntry {
         label: 'Missing check-out',
         type: StatusType.urgent,
         icon: Icons.report_gmailerrorred_outlined,
-        detail: _closedByLabel,
+        detail: _missingDetail,
       );
     }
     return switch (effectiveCheckoutStatus) {
+      CheckoutStatus.limitExceeded => const CheckoutStateDisplay(
+        status: CheckoutStatus.limitExceeded,
+        label: 'Limit exceeded – waiting for employee',
+        type: StatusType.urgent,
+        icon: Icons.hourglass_bottom_outlined,
+        detail:
+            'Open past the maximum session length. No check-out recorded. '
+            "Hours count once the employee's correction is approved.",
+      ),
       CheckoutStatus.overdue => const CheckoutStateDisplay(
         status: CheckoutStatus.overdue,
         label: 'Overdue',
@@ -77,14 +94,26 @@ extension AttendanceSessionPresentation on AttendanceEntry {
     };
   }
 
-  String get _closedByLabel {
+  /// Explains a missing check-out. A session with a correction request is
+  /// described by that request: the employee closes a session past its limit
+  /// by saying when they left, which always files one. Without a request it
+  /// is an older system closure.
+  String get _missingDetail {
     final closedAt = sessionClosedAt;
     // A pending server timestamp maps to the epoch: closed, time unknown.
     final known = closedAt != null && closedAt.millisecondsSinceEpoch > 0;
-    final when = known
-        ? 'Closed by system at ${AttendanceTimeFormat.dateTime(closedAt)}'
-        : 'Closed by system';
-    return '$when. No check-out was recorded.';
+    final at = known ? ' at ${AttendanceTimeFormat.dateTime(closedAt)}' : '';
+    return switch (correctionStatus) {
+      CorrectionStatus.pending =>
+        'Missing check-out – correction requested. Session closed$at '
+            'without a check-out; hours count once the correction is '
+            'approved.',
+      CorrectionStatus.rejected =>
+        'Correction rejected. Session closed$at without a check-out; '
+            'the employee can request a new correction.',
+      CorrectionStatus.none || CorrectionStatus.approved =>
+        'Closed by system$at. No check-out was recorded.',
+    };
   }
 
   /// e.g. `Shift 9:00 PM – 5:00 AM (next day)`; null when unscheduled.
@@ -107,7 +136,9 @@ extension AttendanceSessionPresentation on AttendanceEntry {
     if (out != null) return AttendanceTimeFormat.timeOnShift(out, workDate);
     if (isMissingCheckout) return 'Missing';
     if (checkInAt == null) return '—';
+    if (isLimitExceeded) return 'Not recorded';
     if (effectiveCheckoutStatus == CheckoutStatus.overdue) return 'Overdue';
+    if (effectiveCheckoutStatus == CheckoutStatus.corrected) return 'Corrected';
     return 'In progress';
   }
 
@@ -179,6 +210,7 @@ extension AttendanceDaySummarySessionPresentation on AttendanceDaySummary {
   /// The day's last check-out, or why the day has none yet.
   String get lastCheckOutLabel {
     if (sessions.any((s) => s.isMissingCheckout)) return 'Missing';
+    if (sessions.any((s) => s.isLimitExceeded)) return 'Not recorded';
     final open = sessions.where((s) => s.isOpen);
     if (open.any((s) => s.effectiveCheckoutStatus == CheckoutStatus.overdue)) {
       return 'Overdue';
@@ -236,7 +268,8 @@ extension AttendanceDaySummarySessionPresentation on AttendanceDaySummary {
   }
 
   static int _severity(CheckoutStatus status) => switch (status) {
-    CheckoutStatus.missing => 4,
+    CheckoutStatus.missing => 5,
+    CheckoutStatus.limitExceeded => 4,
     CheckoutStatus.overdue => 3,
     CheckoutStatus.late => 2,
     CheckoutStatus.corrected => 1,

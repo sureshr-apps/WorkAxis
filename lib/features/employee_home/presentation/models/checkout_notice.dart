@@ -11,7 +11,8 @@ class CheckoutNotice {
     required this.message,
   });
 
-  /// Past the overtime allowance: flagged for the manager to review.
+  /// Past the overtime allowance or the session limit: flagged for the
+  /// manager to review.
   final bool isOverdue;
   final String title;
   final String message;
@@ -39,6 +40,14 @@ class CheckoutNotice {
               '${endedAt == null ? 'Your shift has ended' : 'Your shift ended at $endedAt'} '
               'and no check-out is recorded. Your manager has been notified '
               'and will review this session. Check out now if you have left.',
+        );
+      case CheckoutStage.limitExceeded:
+        return const CheckoutNotice._(
+          isOverdue: true,
+          title: 'Session limit exceeded',
+          message:
+              'Tap Check Out to tell us when you left. No hours count until '
+              'your manager approves.',
         );
       case CheckoutStage.checkedOut:
       case CheckoutStage.onShift:

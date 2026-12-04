@@ -9,10 +9,14 @@ enum AttendanceReviewDecision { verify, dismiss }
 /// - [overdue]: the shift ended and the overtime allowance passed without a
 ///   check-out (the employee may still be working);
 /// - [late]: checked out after the allowance, recorded but flagged;
-/// - [missing]: the maximum session length passed and the system closed the
-///   session without a check-out;
+/// - [limitExceeded]: the maximum session length passed; the session stays
+///   open, no check-out is recorded, and the employee's next Check Out asks
+///   when they left;
+/// - [missing]: the session was closed without a check-out (the employee
+///   told us when they left, or an older system closure) and needs a
+///   correction;
 /// - [corrected]: a manager approved the employee's correction.
-enum CheckoutStatus { none, overdue, late, missing, corrected }
+enum CheckoutStatus { none, overdue, late, limitExceeded, missing, corrected }
 
 /// Approval of hours worked beyond the schedule. Only approved hours are paid.
 enum OvertimeStatus { none, pending, approved, rejected }
@@ -51,6 +55,7 @@ class AttendanceEntry {
     this.approvedOvertimeHours,
     this.correctionStatus = CorrectionStatus.none,
     this.correctionId,
+    this.source,
   });
 
   final String id;
@@ -96,11 +101,18 @@ class AttendanceEntry {
   final CorrectionStatus correctionStatus;
   final String? correctionId;
 
+  /// Where the entry came from (`employee-app`, `manager-group`,
+  /// `off-site-work`); null for older entries.
+  final String? source;
+
   /// Whether the session is still open (checked in, not checked out or closed).
   bool get isOpen =>
       checkInAt != null && checkOutAt == null && sessionClosedAt == null;
 
   AttendanceEntry copyWith({
+    AttendanceStatus? status,
+    CheckoutStatus? checkoutStatus,
+    DateTime? sessionClosedAt,
     AttendanceReviewStatus? reviewStatus,
     OvertimeStatus? overtimeStatus,
     double? approvedOvertimeHours,
@@ -113,7 +125,7 @@ class AttendanceEntry {
     employeeId: employeeId,
     employeeName: employeeName,
     workDate: workDate,
-    status: status,
+    status: status ?? this.status,
     reviewStatus: reviewStatus ?? this.reviewStatus,
     checkInAt: checkInAt,
     checkOutAt: checkOutAt,
@@ -128,8 +140,8 @@ class AttendanceEntry {
     checkoutReminderAt: checkoutReminderAt,
     checkoutOverdueAt: checkoutOverdueAt,
     sessionExpiresAt: sessionExpiresAt,
-    checkoutStatus: checkoutStatus,
-    sessionClosedAt: sessionClosedAt,
+    checkoutStatus: checkoutStatus ?? this.checkoutStatus,
+    sessionClosedAt: sessionClosedAt ?? this.sessionClosedAt,
     checkOutCorrected: checkOutCorrected,
     potentialOvertimeHours: potentialOvertimeHours,
     overtimeStatus: overtimeStatus ?? this.overtimeStatus,
@@ -138,6 +150,7 @@ class AttendanceEntry {
         : approvedOvertimeHours ?? this.approvedOvertimeHours,
     correctionStatus: correctionStatus ?? this.correctionStatus,
     correctionId: correctionId ?? this.correctionId,
+    source: source,
   );
 }
 

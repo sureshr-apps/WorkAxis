@@ -13,6 +13,7 @@ import 'package:workaxis/core/responsive/responsive_page_content.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
 import 'package:workaxis/features/access/presentation/controllers/branch_context_controller.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/payroll/domain/services/payslip_audience.dart';
 import 'package:workaxis/features/payroll/data/payroll_export_service.dart';
 import 'package:workaxis/features/payroll/domain/models/monthly_payroll.dart';
 import 'package:workaxis/features/payroll/presentation/controllers/payslips_controller.dart';
@@ -104,7 +105,9 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
         _members = members;
         _loadingMembers = false;
         if (_selectedEmployeeId != null &&
-            !_employees.any((member) => member.id == _selectedEmployeeId)) {
+            !_payableMembers.any(
+              (member) => member.id == _selectedEmployeeId,
+            )) {
           _selectedEmployeeId = null;
         }
       });
@@ -117,9 +120,19 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     }
   }
 
-  List<OrganizationMember> get _employees => _members
-      .where((member) => member.role == UserRole.employee)
-      .toList(growable: false);
+  /// Members whose payslips the signed-in manager may open.
+  List<OrganizationMember> get _payableMembers {
+    final viewer = context.read<AccessController>().accessContext?.user.role;
+    if (viewer == null) return const [];
+    return _members
+        .where((member) => PayslipAudience.canView(viewer, member.role))
+        .toList(growable: false);
+  }
+
+  bool get _includesManagers {
+    final viewer = context.read<AccessController>().accessContext?.user.role;
+    return viewer != null && PayslipAudience.includesManagers(viewer);
+  }
 
   Future<void> _selectTab(_PayslipTab tab) async {
     setState(() {
@@ -286,7 +299,9 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                             ),
                             const SizedBox(width: AppSpacing.sm),
                             Text(
-                              'Choose an employee',
+                              _includesManagers
+                                  ? 'Choose an employee or Branch Manager'
+                                  : 'Choose an employee',
                               style: AppTypography.titleMedium.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -307,18 +322,25 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                           DropdownButtonFormField<String>(
                             initialValue: _selectedEmployeeId,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              hintText: 'Select employee',
-                              prefixIcon: Icon(Icons.badge_outlined),
+                            decoration: InputDecoration(
+                              hintText: _includesManagers
+                                  ? 'Select employee or manager'
+                                  : 'Select employee',
+                              prefixIcon: const Icon(Icons.badge_outlined),
                               border: OutlineInputBorder(),
                               filled: true,
                               fillColor: AppColors.surface,
                             ),
                             items: [
-                              for (final employee in _employees)
+                              for (final member in _payableMembers)
                                 DropdownMenuItem(
-                                  value: employee.id,
-                                  child: Text(employee.fullName),
+                                  value: member.id,
+                                  child: Text(
+                                    member.role == UserRole.branchManager
+                                        ? '${member.fullName} · Branch Manager'
+                                        : member.fullName,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                             ],
                             onChanged: (memberId) {

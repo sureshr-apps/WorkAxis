@@ -11,7 +11,7 @@ abstract final class PayrollExportRows {
 
   static const List<String> summaryHeaders = [
     'Branch',
-    'Employees',
+    'People paid',
     'Scheduled hours',
     'Payable hours',
     'Unpaid leave days',

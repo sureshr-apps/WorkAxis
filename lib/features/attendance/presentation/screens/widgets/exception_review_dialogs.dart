@@ -7,17 +7,39 @@ import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/core/widgets/async_confirmation_dialog.dart';
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/domain/models/checkout_correction.dart';
+import 'package:workaxis/features/attendance/presentation/attendance_session_presentation.dart';
 import 'package:workaxis/features/attendance/presentation/attendance_time_format.dart';
+import 'package:workaxis/features/attendance/presentation/correction_overtime_estimate.dart';
 import 'package:workaxis/features/attendance/presentation/overtime_hours_input.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/attendance_dialogs.dart';
+import 'package:workaxis/features/attendance/presentation/screens/widgets/correction_overtime_section.dart';
 
-/// Confirms a check-out correction decision with an optional note. The
-/// request runs inside the dialog; a failure keeps it open with the reason.
+/// What the manager chose in the correction dialog.
+class CorrectionReviewInput {
+  const CorrectionReviewInput({
+    required this.note,
+    this.overtimeDecision,
+    this.approvedOvertimeHours,
+  });
+
+  final String note;
+
+  /// Overtime decided with the approval; null decides it later.
+  final OvertimeDecision? overtimeDecision;
+
+  /// Hours to approve when [overtimeDecision] is approve.
+  final double? approvedOvertimeHours;
+}
+
+/// Confirms a check-out correction decision with an optional note. When
+/// approving a correction that likely creates overtime, the overtime can be
+/// approved, rejected or left for later in the same step. The request runs
+/// inside the dialog; a failure keeps it open with the reason.
 Future<bool> confirmCorrectionDecision(
   BuildContext context, {
   required CheckoutCorrection correction,
   required CorrectionDecision decision,
-  required Future<bool> Function(String note) onConfirm,
+  required Future<bool> Function(CorrectionReviewInput input) onConfirm,
   String? Function()? failureMessage,
 }) {
   final approve = decision == CorrectionDecision.approve;
@@ -27,7 +49,13 @@ Future<bool> confirmCorrectionDecision(
     correction.workDate,
   );
   final shift = AppFormatters.formatDate(correction.workDate);
+  final estimate = approve ? correction.estimatedOvertimeHours : null;
   var note = '';
+  var overtimeChoice = CorrectionOvertimeChoice.decideLater;
+  var hoursText = estimate == null
+      ? ''
+      : OvertimeHoursInput.initialText(estimate);
+  String? validationError;
   return showAsyncConfirmationDialog(
     context: context,
     title: title,
@@ -43,6 +71,16 @@ Future<bool> confirmCorrectionDecision(
                     'shift stays as recorded. They can submit a new request.',
           style: AppTypography.bodyMedium,
         ),
+        if (estimate != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          CorrectionOvertimeSection(
+            estimatedHours: estimate,
+            scheduledHours: correction.scheduledHours,
+            initialChoice: overtimeChoice,
+            onChoiceChanged: (choice) => overtimeChoice = choice,
+            onHoursChanged: (value) => hoursText = value,
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         _StatefulTextField(
           label: 'Note (optional)',
@@ -55,8 +93,27 @@ Future<bool> confirmCorrectionDecision(
     ),
     confirmLabel: approve ? 'Approve' : 'Reject',
     destructive: !approve,
-    onConfirm: () => onConfirm(note),
-    failureMessage: failureMessage,
+    onConfirm: () async {
+      validationError = null;
+      final overtimeDecision = estimate == null
+          ? null
+          : overtimeChoice.decision;
+      double? hours;
+      if (overtimeDecision == OvertimeDecision.approve) {
+        // The server caps the hours at the recomputed potential.
+        validationError = OvertimeHoursInput.validate(hoursText, null);
+        if (validationError != null) return false;
+        hours = OvertimeHoursInput.parse(hoursText, null);
+      }
+      return onConfirm(
+        CorrectionReviewInput(
+          note: note,
+          overtimeDecision: overtimeDecision,
+          approvedOvertimeHours: hours,
+        ),
+      );
+    },
+    failureMessage: () => validationError ?? failureMessage?.call(),
     dialogBuilder: (context, content, actions) => AttendanceDialogShell(
       title: title,
       actions: actions,
@@ -66,7 +123,8 @@ Future<bool> confirmCorrectionDecision(
 }
 
 /// Confirms approving overtime (hours editable, at most the potential) or
-/// rejecting it. [onConfirm] receives the approved hours, null on reject.
+/// rejecting it. For a late check-out the decision also confirms the
+/// check-out. [onConfirm] receives the approved hours, null on reject.
 Future<bool> confirmOvertimeDecision(
   BuildContext context, {
   required AttendanceEntry entry,
@@ -80,6 +138,10 @@ Future<bool> confirmOvertimeDecision(
   final shift = AppFormatters.formatDate(entry.workDate);
   var hoursText = OvertimeHoursInput.initialText(potential);
   String? validationError;
+  final lateCheckout = entry.effectiveCheckoutStatus == CheckoutStatus.late;
+  final attendanceNote = lateCheckout
+      ? 'This also confirms the late check-out.'
+      : 'Attendance status is not changed.';
   return showAsyncConfirmationDialog(
     context: context,
     title: title,
@@ -91,9 +153,10 @@ Future<bool> confirmOvertimeDecision(
           approve
               ? '${entry.employeeName} has '
                     '${AttendanceTimeFormat.hours(potential)} of potential '
-                    'overtime on the $shift shift. Only approved hours are paid.'
+                    'overtime on the $shift shift. Only approved hours are '
+                    'paid.${lateCheckout ? ' $attendanceNote' : ''}'
               : 'No overtime will be paid for ${entry.employeeName} on the '
-                    '$shift shift. Attendance status is not changed.',
+                    '$shift shift. $attendanceNote',
           style: AppTypography.bodyMedium,
         ),
         if (approve) ...[

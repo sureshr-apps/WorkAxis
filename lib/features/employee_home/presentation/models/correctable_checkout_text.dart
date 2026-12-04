@@ -21,4 +21,21 @@ extension CorrectableCheckoutText on AttendanceEntry {
     }
     return 'Missing check-out';
   }
+
+  /// Why an open session past its maximum length needs the leaving time,
+  /// e.g. `Your session from Nov 6 (checked in 9:00 PM) passed the 16-hour
+  /// limit, so no check-out was recorded. When did you leave?`
+  String get sessionLimitPrompt {
+    final checkIn = checkInAt;
+    final expires = sessionExpiresAt;
+    final checkedIn = checkIn == null
+        ? ''
+        : ' (checked in ${BusinessTimeText.time(checkIn)})';
+    final limit = checkIn == null || expires == null
+        ? 'maximum session'
+        : '${(expires.difference(checkIn).inMinutes / 60).round()}-hour';
+    return 'Your session from ${AppFormatters.formatShortDate(workDate)}'
+        '$checkedIn passed the $limit limit, so no check-out was recorded. '
+        'When did you leave?';
+  }
 }

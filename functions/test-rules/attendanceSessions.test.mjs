@@ -53,6 +53,7 @@ async function seedOpenNightShift() {
     checkoutOverdueAt: stamp("2026-11-24T09:00:00"),
     overdueFlagged: false,
     sessionExpiresAt: stamp("2026-11-24T13:00:00"),
+    limitFlagged: false,
   });
 }
 
@@ -63,14 +64,14 @@ describe("attendance session sweep", () => {
   it("does nothing while the shift is still within its allowance", async () => {
     await seedOpenNightShift();
     const result = await sweepAttendanceSessions(firestore, ist("2026-11-24T08:59:00"));
-    assert.deepEqual(result, { flaggedOverdue: 0, closedMissing: 0 });
+    assert.deepEqual(result, { flaggedOverdue: 0, flaggedLimit: 0 });
     assert.equal((await firestore.doc("attendance_entries/night").get()).get("checkoutStatus"), "none");
   });
 
   it("flags an overdue check-out but keeps the session open", async () => {
     await seedOpenNightShift();
     const result = await sweepAttendanceSessions(firestore, ist("2026-11-24T09:05:00"));
-    assert.deepEqual(result, { flaggedOverdue: 1, closedMissing: 0 });
+    assert.deepEqual(result, { flaggedOverdue: 1, flaggedLimit: 0 });
     const entry = (await firestore.doc("attendance_entries/night").get()).data();
     assert.equal(entry.checkoutStatus, "overdue");
     assert.equal(entry.reviewStatus, "needsReview");
@@ -82,25 +83,62 @@ describe("attendance session sweep", () => {
     assert.equal(again.flaggedOverdue, 0);
   });
 
-  it("closes an expired session as a missing check-out without inventing one", async () => {
+  it("flags a session past the limit but keeps it open for the employee to close", async () => {
     await seedOpenNightShift();
     const result = await sweepAttendanceSessions(firestore, ist("2026-11-24T13:01:00"));
-    assert.equal(result.closedMissing, 1);
+    assert.equal(result.flaggedLimit, 1);
     const entry = (await firestore.doc("attendance_entries/night").get()).data();
     assert.equal(entry.checkOutAt, undefined);
-    assert.equal(entry.open, false);
+    assert.equal(entry.open, true);
+    assert.equal(entry.sessionClosure, undefined);
     assert.equal(entry.status, "incomplete");
-    assert.equal(entry.checkoutStatus, "missing");
+    assert.equal(entry.checkoutStatus, "limitExceeded");
     assert.equal(entry.reviewStatus, "needsReview");
-    assert.equal(entry.sessionClosure.closedBy, "system");
-    assert.equal(entry.sessionClosure.reason, "maxSessionExceeded");
-    assert.ok(entry.sessionClosure.closedAt instanceof Timestamp);
-    // The employee is free to check in again.
-    assert.equal((await firestore.doc("attendance_session_state/emp").get()).exists, false);
+    // The session stays open: the employee still sees only Check Out.
+    const state = await firestore.doc("attendance_session_state/emp").get();
+    assert.equal(state.exists, true);
+    assert.equal(state.get("limitFlagged"), true);
+    // Later runs neither flag it again nor mark it merely overdue.
+    const again = await sweepAttendanceSessions(firestore, ist("2026-11-24T14:00:00"));
+    assert.deepEqual(again, { flaggedOverdue: 0, flaggedLimit: 0 });
+    assert.equal((await firestore.doc("attendance_entries/night").get()).get("checkoutStatus"), "limitExceeded");
   });
 });
 
 describe("day overtime recompute", () => {
+  it("applies the manager's overtime decision made with a correction", async () => {
+    const seed = () => firestore.doc("attendance_entries/long").set({
+      organizationId: "o1", employeeId: "emp", workDateString: "2026-11-23",
+      checkInAt: stamp("2026-11-23T06:00:00"),
+      breaks: [], scheduledHours: 8, overtimeStatus: "none", potentialOvertimeHours: 0,
+    });
+    const correct = (overtime) => firestore.runTransaction((tx) =>
+      recomputeDayOvertime(firestore, tx, "emp", "o1", "2026-11-23", {
+        id: "long",
+        checkOutAt: ist("2026-11-23T18:00:00"),
+        extra: { checkOutAt: stamp("2026-11-23T18:00:00") },
+        overtime,
+        reviewer: { overtimeReviewedById: "mgr" },
+      }));
+
+    await seed();
+    // 6 AM to 6 PM: 12 hours worked, 4 beyond the schedule; ask for 6, get 4.
+    const approved = await correct({ decision: "approve", hours: 6 });
+    assert.deepEqual(approved, { potentialOvertimeHours: 4, overtimeStatus: "approved", approvedOvertimeHours: 4 });
+    const entry = (await firestore.doc("attendance_entries/long").get()).data();
+    assert.equal(entry.overtimeStatus, "approved");
+    assert.equal(entry.approvedOvertimeHours, 4);
+    assert.equal(entry.overtimeReviewedById, "mgr");
+
+    await seed();
+    const rejected = await correct({ decision: "reject" });
+    assert.equal(rejected.overtimeStatus, "rejected");
+
+    await seed();
+    const undecided = await correct(undefined);
+    assert.equal(undecided.overtimeStatus, "pending");
+  });
+
   it("credits overtime to the session that crosses the schedule and caps approvals", async () => {
     // Shift date 23 Nov, 8 scheduled hours: 9 AM-3 PM, then 4 PM-7 PM (being checked out).
     await firestore.doc("attendance_entries/first").set({

@@ -2,14 +2,18 @@ import type { ShiftWindow } from "./shiftWindow";
 
 const MINUTE_MS = 60_000;
 
+/** Error detail `reason` for a punch after the maximum session length. */
+export const SESSION_LIMIT_EXCEEDED = "sessionLimitExceeded";
+
 /**
  * Organization attendance timing (organization_settings). Scheduled shift
  * end, the actual check-out and the session expiry are separate:
  * - reminder: shown to the employee this long after the shift ends;
  * - overdue: after the overtime allowance the open session is flagged for
  *   review, but a later check-out is still recorded;
- * - expiry: after the maximum session length the session is closed
- *   administratively (no check-out is invented) and needs a correction.
+ * - expiry: after the maximum session length the session stays open but no
+ *   check-out is recorded; the employee tells us when they left, which
+ *   closes the session as a correction for a manager to approve.
  */
 export interface AttendanceTiming {
   earlyCheckInMinutes: number;

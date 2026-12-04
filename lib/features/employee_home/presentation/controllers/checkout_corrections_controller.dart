@@ -72,7 +72,32 @@ class CheckoutCorrectionsController extends ChangeNotifier
     required String entryId,
     required DateTime checkOutAt,
     required String reason,
-  }) async {
+  }) => _submit(
+    (access) => repository.requestCheckoutCorrection(
+      access: access,
+      entryId: entryId,
+      checkOutAt: checkOutAt,
+      reason: reason.trim(),
+    ),
+  );
+
+  /// Closes the caller's open session that passed the maximum length, sending
+  /// [checkOutAt] (when they left) to a manager as a correction. Returns
+  /// whether it was sent; on failure [submitErrorMessage] explains why.
+  Future<bool> closeSessionWithCorrection({
+    required DateTime checkOutAt,
+    required String reason,
+  }) => _submit(
+    (access) => repository.closeSessionWithCorrection(
+      access: access,
+      checkOutAt: checkOutAt,
+      reason: reason.trim(),
+    ),
+  );
+
+  Future<bool> _submit(
+    Future<void> Function(UserAccessContext access) send,
+  ) async {
     final access = _access;
     if (access == null || _isSubmitting) return false;
     final token = _submits.next();
@@ -80,12 +105,7 @@ class CheckoutCorrectionsController extends ChangeNotifier
     _submitErrorMessage = null;
     notifyListeners();
     try {
-      await repository.requestCheckoutCorrection(
-        access: access,
-        entryId: entryId,
-        checkOutAt: checkOutAt,
-        reason: reason.trim(),
-      );
+      await send(access);
       if (!_submits.isCurrent(token)) return false;
       _isSubmitting = false;
       notifyListeners();

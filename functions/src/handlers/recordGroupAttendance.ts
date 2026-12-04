@@ -20,6 +20,7 @@ import {
   sessionStateData,
   shiftFields,
 } from "../attendance/attendanceStore";
+import { assertNoActiveOffSiteShift } from "../attendance/offSiteHours";
 import { assertScheduledWorkday } from "../attendance/punchRules";
 import { attendanceTiming, sessionDeadlines } from "../attendance/sessionPolicy";
 import { shiftOn, type ShiftWindow } from "../attendance/shiftWindow";
@@ -89,6 +90,12 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
     );
     const timing = attendanceTiming(
       (await firestore.collection("organization_settings").doc(branch.organizationId).get()).data(),
+    );
+    await assertNoActiveOffSiteShift(
+      database,
+      attendees.map((member) => member.authUid),
+      "Some selected employees are working on an off-site assignment that counts as working time.",
+      true,
     );
     const batchId = `${actor.uid}_${input.requestId}`;
     const batchRef = firestore

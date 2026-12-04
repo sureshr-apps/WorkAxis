@@ -5,7 +5,7 @@ import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/presentation/attendance_presentation.dart';
 
-/// Kiosk / Mobile source badge. Always carries text and an icon.
+/// Kiosk / Mobile / Off-site work source badge. Always carries text and an icon.
 class AttendanceMethodBadge extends StatelessWidget {
   const AttendanceMethodBadge({super.key, required this.entry});
 
@@ -33,7 +33,9 @@ class AttendanceMethodBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isKiosk
+            entry.isOffSiteWork
+                ? Icons.work_outline
+                : isKiosk
                 ? Icons.tablet_android_outlined
                 : Icons.phone_android_outlined,
             size: 13,

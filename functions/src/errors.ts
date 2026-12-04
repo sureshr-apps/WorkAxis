@@ -6,6 +6,8 @@ export class DomainError extends Error {
   constructor(
     readonly code: FunctionsErrorCode,
     message: string,
+    /** Client-safe, machine-readable detail (e.g. `{ reason }`). */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "DomainError";
@@ -23,7 +25,7 @@ export const precondition = (msg: string) =>
 /** Maps any thrown value to an HttpsError without leaking internals. */
 export function toHttpsError(e: unknown): HttpsError {
   if (e instanceof HttpsError) return e;
-  if (e instanceof DomainError) return new HttpsError(e.code, e.message);
+  if (e instanceof DomainError) return new HttpsError(e.code, e.message, e.details);
   logger.error("Unhandled function error", e);
   return new HttpsError("internal", "Something went wrong. Please try again.");
 }

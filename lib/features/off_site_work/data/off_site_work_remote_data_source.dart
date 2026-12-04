@@ -62,6 +62,7 @@ class OffSiteWorkRemoteDataSource {
       if (draft.requiredEvidenceDescription?.trim().isNotEmpty == true)
         'requiredEvidenceDescription': draft.requiredEvidenceDescription!
             .trim(),
+      if (draft.finishWithoutReturn) 'finishWithoutReturn': true,
       'activeBranchId': ?activeBranchId,
     }, (vars) => gateway.call('CreateOffSiteWorkAssignment', vars));
     return _assignment(data.object('offSiteWorkAssignment'));
@@ -130,6 +131,9 @@ class OffSiteWorkRemoteDataSource {
       createdAt: row.dateTime('createdAt'),
       updatedAt: row.dateTime('updatedAt'),
       events: [for (final event in events) _event(event)],
+      finishWithoutReturn: row.optBool('finishWithoutReturn') ?? false,
+      attendanceEntryId: row.optString('attendanceEntryId'),
+      countedHours: row.optNumber('countedHours'),
     );
   }
 

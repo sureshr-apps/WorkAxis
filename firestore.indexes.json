@@ -149,6 +149,14 @@
         { "fieldPath": "overdueFlagged", "order": "ASCENDING" },
         { "fieldPath": "checkoutOverdueAt", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "attendance_session_state",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "limitFlagged", "order": "ASCENDING" },
+        { "fieldPath": "sessionExpiresAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

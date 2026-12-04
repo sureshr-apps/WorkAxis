@@ -138,6 +138,9 @@ class OffSiteWorkAssignment {
     this.requiredEvidenceDescription,
     this.latestLocation,
     this.events = const [],
+    this.finishWithoutReturn = false,
+    this.attendanceEntryId,
+    this.countedHours,
   });
 
   final String id;
@@ -163,10 +166,22 @@ class OffSiteWorkAssignment {
   final DateTime updatedAt;
   final List<OffSiteWorkEvent> events;
 
+  /// The employee checks out first and finishes on site; the time from start
+  /// to finish counts as working hours and no return to the branch is needed.
+  final bool finishWithoutReturn;
+
+  /// Set once the server has added the hours to attendance.
+  final String? attendanceEntryId;
+
+  /// Hours added to attendance; may lag [attendanceEntryId] briefly.
+  final double? countedHours;
+
   OffSiteWorkAssignment copyWith({
     OffSiteWorkStatus? status,
     OffSiteWorkLocation? latestLocation,
     List<OffSiteWorkEvent>? events,
+    String? attendanceEntryId,
+    double? countedHours,
   }) => OffSiteWorkAssignment(
     id: id,
     organizationId: organizationId,
@@ -190,6 +205,9 @@ class OffSiteWorkAssignment {
     createdAt: createdAt,
     updatedAt: updatedAt,
     events: events ?? this.events,
+    finishWithoutReturn: finishWithoutReturn,
+    attendanceEntryId: attendanceEntryId ?? this.attendanceEntryId,
+    countedHours: countedHours ?? this.countedHours,
   );
 }
 
@@ -205,6 +223,7 @@ class OffSiteWorkAssignmentDraft {
     this.dueAt,
     this.reference,
     this.requiredEvidenceDescription,
+    this.finishWithoutReturn = false,
   });
 
   final String branchId;
@@ -217,4 +236,5 @@ class OffSiteWorkAssignmentDraft {
   final DateTime? dueAt;
   final String? reference;
   final String? requiredEvidenceDescription;
+  final bool finishWithoutReturn;
 }

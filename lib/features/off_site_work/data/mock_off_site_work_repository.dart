@@ -141,6 +141,7 @@ class MockOffSiteWorkRepository implements OffSiteWorkRepository {
       dueAt: draft.dueAt,
       reference: _optional(draft.reference),
       requiredEvidenceDescription: _optional(draft.requiredEvidenceDescription),
+      finishWithoutReturn: draft.finishWithoutReturn,
       status: OffSiteWorkStatus.assigned,
       createdAt: now,
       updatedAt: now,
@@ -199,6 +200,12 @@ class MockOffSiteWorkRepository implements OffSiteWorkRepository {
         'Only the assigned person can update this assignment.',
       );
     }
+    if (assignment.finishWithoutReturn &&
+        milestone == OffSiteWorkMilestone.returnToBranch) {
+      throw ValidationException(
+        'This assignment finishes on site, so no return to the branch is recorded.',
+      );
+    }
     if (milestone == OffSiteWorkMilestone.unableToComplete &&
         (note == null || note.trim().isEmpty)) {
       throw ValidationException('Add a reason before continuing.');
@@ -243,6 +250,9 @@ class MockOffSiteWorkRepository implements OffSiteWorkRepository {
     }
     final transition = _nextStatus(assignment.status, milestone);
     final now = _now();
+    final finishes =
+        milestone == OffSiteWorkMilestone.completion ||
+        milestone == OffSiteWorkMilestone.unableToComplete;
     final event = OffSiteWorkEvent(
       id: RequestIds.uuidV4(),
       type: OffSiteWorkEventType.parse(milestone.wireValue),
@@ -258,10 +268,18 @@ class MockOffSiteWorkRepository implements OffSiteWorkRepository {
       note: _optional(note),
       evidenceReferences: references,
     );
+    final startedAt = assignment.events
+        .where((e) => e.type == OffSiteWorkEventType.started)
+        .firstOrNull
+        ?.occurredAt;
+    final counts =
+        assignment.finishWithoutReturn && finishes && startedAt != null;
     final updated = assignment.copyWith(
       status: transition,
       latestLocation: event.location,
       events: [...assignment.events, event],
+      attendanceEntryId: counts ? 'offsite_${assignment.id}' : null,
+      countedHours: counts ? _hoursBetween(startedAt, now) : null,
     );
     _assignments[assignmentId] = updated;
     return updated;
@@ -341,6 +359,9 @@ class MockOffSiteWorkRepository implements OffSiteWorkRepository {
     }
     return next;
   }
+
+  double _hoursBetween(DateTime from, DateTime to) =>
+      double.parse((to.difference(from).inSeconds / 3600).toStringAsFixed(2));
 
   String? _optional(String? value) {
     final trimmed = value?.trim();

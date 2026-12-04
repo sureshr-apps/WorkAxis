@@ -19,6 +19,15 @@ abstract interface class AttendanceExceptionsRepository {
     required String reason,
   });
 
+  /// Closes the caller's open session after it passed the maximum length:
+  /// no check-out is recorded; [checkOutAt] (when they left) is sent as a
+  /// correction for a manager, and the caller can check in again.
+  Future<void> closeSessionWithCorrection({
+    required UserAccessContext access,
+    required DateTime checkOutAt,
+    required String reason,
+  });
+
   /// Correction requests waiting for review: the organization for Org
   /// Admins, the active branch for Branch Managers. Oldest first.
   Future<List<CheckoutCorrection>> getPendingCorrections({
@@ -26,12 +35,18 @@ abstract interface class AttendanceExceptionsRepository {
     String? activeBranchId,
   });
 
+  /// Approves or rejects a correction. When approving, [overtimeDecision]
+  /// decides the session's overtime in the same step ([approvedOvertimeHours]
+  /// defaults to all potential hours, capped by the server); leave it null to
+  /// decide overtime later.
   Future<void> reviewCorrection({
     required UserAccessContext access,
     required String correctionId,
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
+    OvertimeDecision? overtimeDecision,
+    double? approvedOvertimeHours,
   });
 
   /// Sessions with overtime waiting for approval, scoped like

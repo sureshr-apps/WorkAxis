@@ -73,24 +73,38 @@ class AttendanceExceptionsController extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Approves or rejects a correction. An approval may decide the session's
+  /// overtime in the same step ([overtimeDecision]; null decides it later);
+  /// a rejection never decides overtime.
   Future<bool> reviewCorrection({
     required UserAccessContext access,
     required String correctionId,
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
-  }) => _decide(
-    access: access,
-    activeBranchId: activeBranchId,
-    fallback: 'This correction could not be reviewed.',
-    request: () => repository.reviewCorrection(
+    OvertimeDecision? overtimeDecision,
+    double? approvedOvertimeHours,
+  }) {
+    final overtime = decision == CorrectionDecision.approve
+        ? overtimeDecision
+        : null;
+    return _decide(
       access: access,
-      correctionId: correctionId,
-      decision: decision,
-      note: _blankToNull(note),
       activeBranchId: activeBranchId,
-    ),
-  );
+      fallback: 'This correction could not be reviewed.',
+      request: () => repository.reviewCorrection(
+        access: access,
+        correctionId: correctionId,
+        decision: decision,
+        note: _blankToNull(note),
+        activeBranchId: activeBranchId,
+        overtimeDecision: overtime,
+        approvedOvertimeHours: overtime == OvertimeDecision.approve
+            ? approvedOvertimeHours
+            : null,
+      ),
+    );
+  }
 
   Future<bool> reviewOvertime({
     required UserAccessContext access,

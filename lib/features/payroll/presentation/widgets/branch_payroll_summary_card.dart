@@ -67,7 +67,7 @@ class BranchPayrollSummaryCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xxs),
                     Text(
-                      '${summary.employeeCount} ${summary.employeeCount == 1 ? 'employee' : 'employees'}',
+                      '${summary.employeeCount} ${summary.employeeCount == 1 ? 'person' : 'people'}',
                       style: AppTypography.bodySmall.copyWith(
                         color: AppColors.onSurfaceVariant,
                       ),

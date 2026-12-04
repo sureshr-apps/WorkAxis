@@ -47,6 +47,7 @@ abstract final class AttendanceEntryMapper {
         CorrectionStatus.none,
       ),
       correctionId: data['correctionId'] as String?,
+      source: data['source'] as String?,
     );
   }
 

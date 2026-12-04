@@ -10,6 +10,7 @@ import 'package:workaxis/features/access/domain/models/user_access_context.dart'
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
+import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_on_site_finish.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
 import 'package:workaxis/features/off_site_work/domain/models/off_site_work_assignment.dart';
 
@@ -73,6 +74,7 @@ class _OffSiteWorkAssignmentDialogState
   List<OrganizationMember> _assignees = const [];
   bool _loadingAssignees = false;
   bool _isSaving = false;
+  bool _finishWithoutReturn = false;
   int _assigneeLoadGeneration = 0;
 
   @override
@@ -232,6 +234,7 @@ class _OffSiteWorkAssignmentDialogState
         dueAt: _dueAt,
         reference: _referenceController.text,
         requiredEvidenceDescription: _evidenceController.text,
+        finishWithoutReturn: _finishWithoutReturn,
       ),
     );
     if (!mounted) return;
@@ -396,6 +399,13 @@ class _OffSiteWorkAssignmentDialogState
                 helperText: 'When set, the employee must add a note or photo before completing.',
                 maxLength: 500,
                 enabled: !_isSaving,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              FinishOnSiteSwitch(
+                value: _finishWithoutReturn,
+                onChanged: _isSaving
+                    ? null
+                    : (value) => setState(() => _finishWithoutReturn = value),
               ),
               if (_formError != null) ...[
                 const SizedBox(height: AppSpacing.md),

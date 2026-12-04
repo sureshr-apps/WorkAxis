@@ -31,6 +31,21 @@ void main() {
     }
   });
 
+  test('a punch past the session limit maps to its own exception', () {
+    final limit = mapFunctionsError(
+      FirebaseFunctionsException(
+        code: 'failed-precondition',
+        message: 'Your session passed the maximum length.',
+        details: {'reason': 'sessionLimitExceeded'},
+      ),
+      StackTrace.empty,
+    );
+    expect(limit, isA<SessionLimitExceededException>());
+    expect(limit.userMessage, 'Your session passed the maximum length.');
+    // Other preconditions keep the generic mapping.
+    expect(map('failed-precondition'), isA<DatabaseException>());
+  });
+
   test('transport failures map to network and timeout', () {
     expect(map('unavailable'), isA<NetworkException>());
     expect(map('deadline-exceeded'), isA<RequestTimeoutException>());

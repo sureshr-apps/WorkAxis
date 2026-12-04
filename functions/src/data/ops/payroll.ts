@@ -50,6 +50,45 @@ interface CompensationRow extends Row {
   effectiveTo: string | Date | null;
   monthlySalary: number | string;
 }
+/** Roles an Org Admin pays: employees and Branch Managers. */
+const PAID_STAFF_ROLES: readonly string[] = ["employee", "branchManager"];
+
+export type PayrollViewName = "self" | "employee" | "branchSummary" | "organizationSummary";
+
+/**
+ * The members a payslip view covers, from the caller's scoped members:
+ * - self: the caller;
+ * - employee: one selected payslip. Org Admins may pick employees and Branch
+ *   Managers; a Branch Manager only employees of their active branch;
+ * - branchSummary (Branch Manager): the branch's employees;
+ * - organizationSummary (Org Admin): employees and Branch Managers.
+ */
+export function membersForView<T extends { id: string; authUid: string; role: string }>(
+  actor: Actor,
+  view: PayrollViewName,
+  members: readonly T[],
+  selectedMemberId?: string,
+): T[] {
+  switch (view) {
+    case "self":
+      return members.filter((member) => member.authUid === actor.uid);
+    case "employee": {
+      if (actor.role !== "orgAdmin" && actor.role !== "branchManager") throw denied();
+      const visibleRoles = actor.role === "orgAdmin" ? PAID_STAFF_ROLES : ["employee"];
+      const selected = members.find((member) =>
+        member.id === selectedMemberId && visibleRoles.includes(member.role));
+      if (!selected) throw denied("Employee payslip is outside your authorized scope.");
+      return [selected];
+    }
+    case "branchSummary":
+      if (actor.role !== "branchManager") throw denied();
+      return members.filter((member) => member.role === "employee");
+    case "organizationSummary":
+      if (actor.role !== "orgAdmin") throw denied();
+      return members.filter((member) => PAID_STAFF_ROLES.includes(member.role));
+  }
+}
+
 export const payrollOps: OperationRegistry = {
   GetMonthlyPayroll: async ({ db, actor }, vars) => {
     const month = reqString(vars, "month", 7, 7);
@@ -61,22 +100,12 @@ export const payrollOps: OperationRegistry = {
     if (!["self", "employee", "branchSummary", "organizationSummary"].includes(view)) {
       throw invalid("Unknown payslip view.");
     }
-    let members = await payrollMembers(db, actor, vars);
-    if (view === "self") {
-      members = members.filter((member) => member.authUid === actor.uid);
-    } else if (view === "employee") {
-      if (actor.role !== "orgAdmin" && actor.role !== "branchManager") throw denied();
-      const selectedId = reqId(vars, "selectedMemberId");
-      const selected = members.find((member) => member.id === selectedId && member.role === "employee");
-      if (!selected) throw denied("Employee payslip is outside your authorized scope.");
-      members = [selected];
-    } else if (view === "branchSummary") {
-      if (actor.role !== "branchManager") throw denied();
-      members = members.filter((member) => member.role === "employee");
-    } else {
-      if (actor.role !== "orgAdmin") throw denied();
-      members = members.filter((member) => member.role === "employee");
-    }
+    const members = membersForView(
+      actor,
+      view as PayrollViewName,
+      await payrollMembers(db, actor, vars),
+      view === "employee" ? reqId(vars, "selectedMemberId") : undefined,
+    );
     const isSummaryView =
       view === "branchSummary" || view === "organizationSummary";
     if (members.length === 0) {
@@ -397,7 +426,11 @@ async function attendanceForScope(
         checkInAt,
         checkOutAt,
         breaks,
-        status: typeof data.status === "string" ? data.status : undefined,
+        // An open session past its limit is incomplete until corrected,
+        // even before the sweep flags it.
+        status: expiredOpenSession(data, checkInAt, checkOutAt, now)
+          ? "incomplete"
+          : typeof data.status === "string" ? data.status : undefined,
         openUntil: openSessionEnd(data, checkInAt, checkOutAt, now),
         approvedOvertimeHours: data.overtimeStatus === "approved"
           ? Math.max(0, Number(data.approvedOvertimeHours ?? 0))
@@ -412,8 +445,9 @@ async function attendanceForScope(
 }
 
 /**
- * Until when an open session counts: now, but never past its expiry (16 hours
- * after check-in when the entry has none). Closed sessions return null.
+ * Until when an open session counts: now, while it is within its limit (16
+ * hours after check-in when the entry has none). Past the limit it counts
+ * nothing until the employee's correction is approved; closed sessions null.
  */
 function openSessionEnd(
   data: DocumentData,
@@ -422,9 +456,22 @@ function openSessionEnd(
   now: Date,
 ): Date | null {
   if (!checkInAt || checkOutAt || data.open === false || data.sessionClosure) return null;
-  const expiresAt = timestampDate(data.sessionExpiresAt) ??
+  return now.getTime() > sessionExpiry(data, checkInAt).getTime() ? null : now;
+}
+
+function expiredOpenSession(
+  data: DocumentData,
+  checkInAt: Date | undefined,
+  checkOutAt: Date | undefined,
+  now: Date,
+): boolean {
+  if (!checkInAt || checkOutAt || data.open === false || data.sessionClosure) return false;
+  return now.getTime() > sessionExpiry(data, checkInAt).getTime();
+}
+
+function sessionExpiry(data: DocumentData, checkInAt: Date): Date {
+  return timestampDate(data.sessionExpiresAt) ??
     new Date(checkInAt.getTime() + DEFAULT_ATTENDANCE_TIMING.maxSessionHours * 60 * 60 * 1000);
-  return new Date(Math.min(now.getTime(), expiresAt.getTime()));
 }
 
 function timestampDate(value: unknown): Date | undefined {

@@ -282,6 +282,27 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
     );
   }
 
+  /// The open session passed its maximum length: ask when they left, close
+  /// it with a correction, then reload so Check In appears.
+  Future<void> _openSessionLimit(AttendanceEntry entry) async {
+    _corrections.clearSubmitError();
+    final sent = await showCheckoutCorrectionDialog(
+      context: context,
+      entry: entry,
+      mode: CheckoutCorrectionMode.closeSession,
+      onSubmit: (checkOutAt, reason) => _corrections.closeSessionWithCorrection(
+        checkOutAt: checkOutAt,
+        reason: reason,
+      ),
+      failureMessage: () => _corrections.submitErrorMessage,
+    );
+    if (!mounted || sent != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Correction sent. You can check in now.')),
+    );
+    await _load();
+  }
+
   Future<void> _handlePrimaryAction(
     EmployeeHomeController controller, {
     bool checkOut = false,
@@ -292,5 +313,6 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
     onPreparingChanged: (value) {
       if (mounted) setState(() => _isPreparingAttendanceAction = value);
     },
+    onSessionLimitExceeded: _openSessionLimit,
   );
 }

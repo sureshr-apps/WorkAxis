@@ -1,5 +1,8 @@
+import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+import { logger } from "firebase-functions/v2";
 import { denied, invalid, precondition } from "../../errors";
+import { hoursBetween, recordOffSiteHours, requireCheckedOutSession } from "../../attendance/offSiteHours";
 import type { Actor } from "../../auth/roles";
 import type { SqlExecutor } from "../../db/executor";
 import { attachmentsBucketName } from "../../config";
@@ -29,6 +32,8 @@ const ASSIGNMENT_COLUMNS = `a.id, a.organization_id AS "organizationId",
   a.latest_latitude AS "latestLatitude", a.latest_longitude AS "latestLongitude",
   a.latest_accuracy_meters AS "latestAccuracyMeters",
   a.latest_milestone_at AS "latestMilestoneAt",
+  a.finish_without_return AS "finishWithoutReturn",
+  a.attendance_entry_id AS "attendanceEntryId",
   a.created_at AS "createdAt", a.updated_at AS "updatedAt"`;
 
 interface AssignmentScope {
@@ -38,6 +43,7 @@ interface AssignmentScope {
   employeeUid: string;
   requiredEvidenceDescription: string | null;
   status: string;
+  finishWithoutReturn?: boolean;
 }
 
 async function requireBranchScope(
@@ -111,7 +117,22 @@ async function loadAssignment(
       ORDER BY occurred_at ASC, id ASC`,
     [id],
   );
-  return { ...assignment, events };
+  return { ...assignment, events, countedHours: countedHours(assignment, events) };
+}
+
+/**
+ * Working hours a finished flagged assignment added to attendance: from
+ * starting to finishing. Null until the hours entry has been written.
+ */
+function countedHours(assignment: Row, events: Row[]): number | null {
+  if (!assignment.finishWithoutReturn || !assignment.attendanceEntryId) return null;
+  const at = (types: string[]) => events
+    .filter((event) => types.includes(String(event.eventType)))
+    .map((event) => new Date(String(event.occurredAt)))
+    .sort((a, b) => a.getTime() - b.getTime());
+  const started = at(["started"])[0];
+  const finished = at(["completed", "unable_to_complete"]).at(-1);
+  return started && finished ? hoursBetween(started, finished) : null;
 }
 
 async function authorizeRead(
@@ -243,7 +264,13 @@ export const offSiteWorkOps: OperationRegistry = {
     const reference = optText(vars, "reference", 200);
     const evidenceDescription = optText(vars, "requiredEvidenceDescription", 500);
     const employeeMemberId = reqId(vars, "employeeMemberId");
+    if (vars.finishWithoutReturn != null && typeof vars.finishWithoutReturn !== "boolean") {
+      throw invalid("finishWithoutReturn must be true or false.");
+    }
+    // The employee checks out first and finishes on site; the time counts as work.
+    const finishWithoutReturn = vars.finishWithoutReturn === true;
     const creation = creationKey(actor, vars, {
+      finishWithoutReturn,
       branchId,
       employeeMemberId,
       title,
@@ -289,6 +316,7 @@ export const offSiteWorkOps: OperationRegistry = {
         ["due_at", dueAt],
         ["reference", reference],
         ["required_evidence_description", evidenceDescription],
+        ["finish_without_return", finishWithoutReturn],
         ["status", "assigned"],
         ["creation_request_key", creation?.key],
         ["creation_fingerprint", creation?.fingerprint],
@@ -355,7 +383,7 @@ export const offSiteWorkOps: OperationRegistry = {
       `SELECT id, organization_id AS "organizationId", branch_id AS "branchId",
               employee_uid AS "employeeUid",
               required_evidence_description AS "requiredEvidenceDescription",
-              status
+              status, finish_without_return AS "finishWithoutReturn"
          FROM off_site_work_assignment WHERE id = $1`,
       [id],
     );
@@ -364,6 +392,9 @@ export const offSiteWorkOps: OperationRegistry = {
     }
     if (actor.role === "branchManager") {
       await requireBranchScope(db, actor, vars, initial.branchId);
+    }
+    if (eventType === "returned_to_branch" && initial.finishWithoutReturn) {
+      throw invalid("This assignment is finished on site; no return to the branch is needed.");
     }
     if (eventType === "unable_to_complete" && !note?.trim()) {
       throw invalid("Add a reason before marking the assignment unable to complete.");
@@ -396,7 +427,7 @@ export const offSiteWorkOps: OperationRegistry = {
         `SELECT id, organization_id AS "organizationId", branch_id AS "branchId",
                 employee_uid AS "employeeUid",
                 required_evidence_description AS "requiredEvidenceDescription",
-                status
+                status, finish_without_return AS "finishWithoutReturn"
            FROM off_site_work_assignment WHERE id = $1 FOR UPDATE`,
         [id],
       );
@@ -408,6 +439,24 @@ export const offSiteWorkOps: OperationRegistry = {
       }
       if (!transition.from.includes(current.status)) {
         throw denied("This assignment has changed. Refresh it and try again.");
+      }
+      if (eventType === "started" && current.finishWithoutReturn) {
+        // Continues a shift already worked: the employee must have checked out.
+        const source = await requireCheckedOutSession(
+          getFirestore(), actor.uid, current.organizationId, current.branchId, new Date(),
+        );
+        const other = await selectOne<{ id: string }>(
+          tx,
+          `SELECT id FROM off_site_work_assignment
+            WHERE employee_uid = $1 AND finish_without_return AND id <> $2
+              AND status IN ('in_progress', 'arrived') LIMIT 1`,
+          [actor.uid, id],
+        );
+        if (other) throw precondition("Finish your other on-site assignment first.");
+        await tx.query(
+          `UPDATE off_site_work_assignment SET attendance_source_entry_id = $2 WHERE id = $1`,
+          [id, source.id],
+        );
       }
       const member = await findActor(tx, actor, current.organizationId);
       await tx.query(
@@ -424,7 +473,18 @@ export const offSiteWorkOps: OperationRegistry = {
           WHERE id = $1`,
         [id, transition.to, latitude, longitude, accuracy],
       );
-      const offSiteWorkAssignment = await loadAssignment(tx, id, true);
+      return { finishedFlagged: current.finishWithoutReturn === true && (eventType === "completed" || eventType === "unable_to_complete") };
+    }).then(async ({ finishedFlagged }) => {
+      if (finishedFlagged) {
+        // Attendance is in Firestore, so this cannot commit with the milestone.
+        // A failure is retried by the 15-minute sweep (healOffSiteHours).
+        try {
+          await recordOffSiteHours(db, getFirestore(), id);
+        } catch (error) {
+          logger.error("Off-site hours entry failed; the sweep will retry", { assignmentId: id, error });
+        }
+      }
+      const offSiteWorkAssignment = await loadAssignment(db, id, true);
       if (!offSiteWorkAssignment) throw denied("Assignment could not be loaded.");
       return { offSiteWorkAssignment };
     });

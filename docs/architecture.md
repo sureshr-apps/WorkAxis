@@ -645,8 +645,21 @@ The employee milestone sequence is `assigned → started → arrived → complet
 or `unable_to_complete → returned_to_branch`. Every employee milestone gets one
 GPS fix and a server timestamp. A failed location capture leaves the assignment
 unchanged so the employee can retry. The client does not apply the attendance
-branch geofence to these off-site actions, does not write attendance records,
-and does not run a background location stream. Completion evidence can be a
+branch geofence to these off-site actions and does not run a background
+location stream. An ordinary assignment does not write attendance records: the
+employee stays checked in and checks out at the branch.
+
+An assignment created with "Employee finishes on site"
+(`finish_without_return`, migration `015_off_site_finish_without_return.sql`)
+is the exception: the employee checks out at the workplace first (check-out
+still needs the branch geofence), starts the assignment, and no return is
+needed. When they complete it (or mark it unable to complete) the server adds
+the time from start to finish to attendance as an `attendance_entries`
+document with `source: "off-site-work"`, joining that shift date's overtime
+calculation; managers approve any overtime as usual. Attendance is in
+Firestore and the assignment in SQL, so the entry is written after the
+milestone commits and a sweep retries any that failed (see
+`docs/backend-api.md`). Completion evidence can be a
 note/reference or up to five JPEG/PNG photos; an assignment can make this
 evidence mandatory. Photo objects are stored in Firebase Storage under
 `organizations/{orgId}/off-site-work-evidence/{branchId}/{employeeUid}/{assignmentId}/`

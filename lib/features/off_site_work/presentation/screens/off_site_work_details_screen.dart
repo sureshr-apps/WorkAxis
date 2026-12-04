@@ -18,6 +18,7 @@ import 'package:workaxis/features/off_site_work/presentation/controllers/off_sit
 import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_event_card.dart';
 import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_delete_dialog.dart';
 import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_milestone_dialog.dart';
+import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_on_site_finish.dart';
 import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_directions.dart';
 import 'package:workaxis/shared/widgets/dashboard_surface_card.dart';
 
@@ -245,13 +246,19 @@ class _OffSiteWorkDetailsScreenState extends State<OffSiteWorkDetailsScreen> {
         Icons.place_outlined,
         OffSiteWorkMilestone.arrival,
       ),
-      OffSiteWorkStatus.completed || OffSiteWorkStatus.unableToComplete => (
-        'Returned to branch',
-        Icons.keyboard_return,
-        OffSiteWorkMilestone.returnToBranch,
-      ),
+      OffSiteWorkStatus.completed || OffSiteWorkStatus.unableToComplete
+          when !assignment.finishWithoutReturn =>
+        (
+          'Returned to branch',
+          Icons.keyboard_return,
+          OffSiteWorkMilestone.returnToBranch,
+        ),
       _ => null,
     };
+    final hoursMessage = onSiteFinishHoursMessage(
+      assignment,
+      forAssignee: true,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -262,6 +269,19 @@ class _OffSiteWorkDetailsScreenState extends State<OffSiteWorkDetailsScreen> {
             style: AppTypography.bodyMedium.copyWith(color: AppColors.error),
           ),
           const SizedBox(height: AppSpacing.md),
+        ],
+        if (assignment.finishWithoutReturn &&
+            assignment.status == OffSiteWorkStatus.assigned) ...[
+          Text(
+            'Check out at your workplace before starting. Time from start to '
+            'finish counts as working hours.',
+            style: AppTypography.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        if (hoursMessage != null) ...[
+          Text(hoursMessage, style: AppTypography.bodyMedium),
+          const SizedBox(height: AppSpacing.sm),
         ],
         if (action != null)
           AppButton.primary(
@@ -416,6 +436,25 @@ class _OffSiteWorkDetailsScreenState extends State<OffSiteWorkDetailsScreen> {
                           style: AppTypography.bodySmall,
                         ),
                     ],
+                    if (assignment.finishWithoutReturn) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      const OnSiteFinishIndicator(),
+                    ],
+                    if (!canUpdate &&
+                        onSiteFinishHoursMessage(
+                              assignment,
+                              forAssignee: false,
+                            ) !=
+                            null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        onSiteFinishHoursMessage(
+                          assignment,
+                          forAssignee: false,
+                        )!,
+                        style: AppTypography.bodyMedium,
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.md),
                     if (canUpdate)
                       _employeeActions(
@@ -437,7 +476,9 @@ class _OffSiteWorkDetailsScreenState extends State<OffSiteWorkDetailsScreen> {
                     ],
                     const SizedBox(height: AppSpacing.sm),
                     Text(
-                      'Location is recorded at milestones only. WorkAxis does not track your route, and these actions do not change attendance.',
+                      assignment.finishWithoutReturn
+                          ? 'Location is recorded at milestones only. WorkAxis does not track your route.'
+                          : 'Location is recorded at milestones only. WorkAxis does not track your route, and these actions do not change attendance.',
                       style: AppTypography.bodySmall,
                     ),
                   ],

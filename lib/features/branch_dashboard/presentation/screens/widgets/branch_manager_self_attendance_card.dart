@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/constants/app_breakpoints.dart';
+import 'package:workaxis/core/errors/user_message.dart';
 import 'package:workaxis/core/widgets/error_state.dart';
 import 'package:workaxis/features/access/domain/models/active_branch_context.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
+import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
+import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
 import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/active_geofence_card.dart';
+import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_correction_dialog.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/hero_attendance_card.dart';
 import 'package:workaxis/features/employee_home/presentation/services/self_attendance_action_coordinator.dart';
 
@@ -33,6 +37,7 @@ class _BranchManagerSelfAttendanceCardState
   bool _enabled = false;
   bool _isPreparingAction = false;
   String? _policyError;
+  String? _correctionError;
 
   UserAccessContext? get _scopedAccess {
     final branch = widget.access.assignedBranches
@@ -126,7 +131,46 @@ class _BranchManagerSelfAttendanceCardState
     onPreparingChanged: (value) {
       if (mounted) setState(() => _isPreparingAction = value);
     },
+    onSessionLimitExceeded: _openSessionLimit,
   );
+
+  /// The manager's own session passed its maximum length: ask when they
+  /// left, close it with a correction (reviewed by an Org Admin), then reload
+  /// so Check In appears.
+  Future<void> _openSessionLimit(AttendanceEntry entry) async {
+    final access = _scopedAccess;
+    if (access == null) return;
+    final repository = context.read<AttendanceExceptionsRepository>();
+    _correctionError = null;
+    final sent = await showCheckoutCorrectionDialog(
+      context: context,
+      entry: entry,
+      mode: CheckoutCorrectionMode.closeSession,
+      onSubmit: (checkOutAt, reason) async {
+        try {
+          await repository.closeSessionWithCorrection(
+            access: access,
+            checkOutAt: checkOutAt,
+            reason: reason.trim(),
+          );
+          return true;
+        } catch (error, stackTrace) {
+          _correctionError = userMessageFor(
+            error,
+            stackTrace,
+            fallback: 'The correction could not be sent. Try again.',
+          );
+          return false;
+        }
+      },
+      failureMessage: () => _correctionError,
+    );
+    if (!mounted || sent != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Correction sent. You can check in now.')),
+    );
+    await _load();
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -16,12 +16,23 @@ typedef CheckoutCorrectionSubmit = Future<bool> Function(
   String reason,
 );
 
+/// What the dialog asks for.
+enum CheckoutCorrectionMode {
+  /// Correct the missing or late check-out of a closed session.
+  requestCorrection,
+
+  /// Close an open session that passed the maximum length: no check-out is
+  /// recorded, and the leaving time goes to the manager as a correction.
+  closeSession,
+}
+
 /// Opens the correction dialog for [entry]. Resolves to true once sent.
 Future<bool?> showCheckoutCorrectionDialog({
   required BuildContext context,
   required AttendanceEntry entry,
   required CheckoutCorrectionSubmit onSubmit,
   required String? Function() failureMessage,
+  CheckoutCorrectionMode mode = CheckoutCorrectionMode.requestCorrection,
   Now now = systemNow,
 }) => showDialog<bool>(
   context: context,
@@ -30,6 +41,7 @@ Future<bool?> showCheckoutCorrectionDialog({
     entry: entry,
     onSubmit: onSubmit,
     failureMessage: failureMessage,
+    mode: mode,
     now: now,
   ),
 );
@@ -41,12 +53,14 @@ class CheckoutCorrectionDialog extends StatefulWidget {
     required this.entry,
     required this.onSubmit,
     required this.failureMessage,
+    this.mode = CheckoutCorrectionMode.requestCorrection,
     this.now = systemNow,
   });
 
   final AttendanceEntry entry;
   final CheckoutCorrectionSubmit onSubmit;
   final String? Function() failureMessage;
+  final CheckoutCorrectionMode mode;
   final Now now;
 
   @override
@@ -62,11 +76,16 @@ class _CheckoutCorrectionDialogState extends State<CheckoutCorrectionDialog> {
   String? _formError;
   bool _isSaving = false;
 
+  bool get _closesSession => widget.mode == CheckoutCorrectionMode.closeSession;
+
   @override
   void initState() {
     super.initState();
     // Default to the scheduled shift end, the most likely real check-out.
-    _checkOutAt = widget.entry.scheduledEndAt;
+    _checkOutAt = CheckoutCorrectionValidator.suggestedCheckOut(
+      entry: widget.entry,
+      now: widget.now(),
+    );
   }
 
   @override
@@ -92,13 +111,13 @@ class _CheckoutCorrectionDialogState extends State<CheckoutCorrectionDialog> {
       initialDate: initialDate,
       firstDate: first,
       lastDate: last.isBefore(first) ? first : last,
-      helpText: 'Check-out date',
+      helpText: _closesSession ? 'Date you left' : 'Check-out date',
     );
     if (!mounted || date == null) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: initial.hour, minute: initial.minute),
-      helpText: 'Check-out time (IST)',
+      helpText: _closesSession ? 'Time you left (IST)' : 'Check-out time (IST)',
     );
     if (!mounted || time == null) return;
     setState(() {
@@ -149,8 +168,13 @@ class _CheckoutCorrectionDialogState extends State<CheckoutCorrectionDialog> {
   Widget build(BuildContext context) {
     final entry = widget.entry;
     final checkOut = _checkOutAt;
+    final closesSession = _closesSession;
     return AlertDialog(
-      title: const Text('Request check-out correction'),
+      title: Text(
+        closesSession
+            ? 'Session limit exceeded'
+            : 'Request check-out correction',
+      ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
         child: SingleChildScrollView(
@@ -158,35 +182,44 @@ class _CheckoutCorrectionDialogState extends State<CheckoutCorrectionDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '${entry.shiftDateLabel} • ${entry.checkInLabel}',
-                style: AppTypography.bodyMedium.copyWith(
-                  fontWeight: FontWeight.w600,
+              if (closesSession) ...[
+                Text(
+                  entry.sessionLimitPrompt,
+                  style: AppTypography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xxs),
-              Text(
-                entry.checkoutProblemLabel,
-                style: AppTypography.bodySmall.copyWith(
-                  color: AppColors.statusUrgentText,
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  'Your session is closed and the time goes to your manager '
+                  'as a correction. No hours count until they approve it.',
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const Text(
-                'Tell your manager when you actually checked out. The time '
-                'is used only if your manager approves it.',
-              ),
+              ] else ...[
+                Text(
+                  '${entry.shiftDateLabel} • ${entry.checkInLabel}',
+                  style: AppTypography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  entry.checkoutProblemLabel,
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.statusUrgentText,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  'Tell your manager when you actually checked out. The time '
+                  'is used only if your manager approves it.',
+                ),
+              ],
               const SizedBox(height: AppSpacing.lg),
               OutlinedButton.icon(
                 key: const Key('checkout-correction-time'),
                 onPressed: _isSaving ? null : _pickCheckOut,
                 icon: const Icon(Icons.schedule_outlined),
-                label: Text(
-                  checkOut == null
-                      ? 'Choose actual check-out (IST)'
-                      : 'Actual check-out: '
-                            '${BusinessTimeText.shortDateTime(checkOut)} IST',
-                ),
+                label: Text(_timeLabel(checkOut)),
               ),
               if (_checkOutError != null) ...[
                 const SizedBox(height: AppSpacing.xs),
@@ -228,7 +261,7 @@ class _CheckoutCorrectionDialogState extends State<CheckoutCorrectionDialog> {
           isFullWidth: false,
         ),
         AppButton.primary(
-          text: 'Send request',
+          text: closesSession ? 'Send correction' : 'Send request',
           iconData: Icons.send_outlined,
           isLoading: _isSaving,
           onPressed: _isSaving ? null : _submit,
@@ -236,6 +269,16 @@ class _CheckoutCorrectionDialogState extends State<CheckoutCorrectionDialog> {
         ),
       ],
     );
+  }
+
+  String _timeLabel(DateTime? checkOut) {
+    if (checkOut == null) {
+      return _closesSession
+          ? 'Choose when you left (IST)'
+          : 'Choose actual check-out (IST)';
+    }
+    final at = '${BusinessTimeText.shortDateTime(checkOut)} IST';
+    return _closesSession ? 'Left at: $at' : 'Actual check-out: $at';
   }
 
   static DateTime _dateOnly(DateTime value) =>

@@ -58,6 +58,11 @@ class OvertimeReviewTile extends StatelessWidget {
               ? '—'
               : AttendanceTimeFormat.hours(worked.inMinutes / 60),
         ),
+        if (entry.effectiveCheckoutStatus == CheckoutStatus.late)
+          const ExceptionReviewLine(
+            label: 'Late check-out',
+            value: 'Also confirms the late check-out',
+          ),
       ],
       onApprove: onApprove,
       onReject: onReject,

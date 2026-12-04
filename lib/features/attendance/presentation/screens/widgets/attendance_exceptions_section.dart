@@ -81,28 +81,35 @@ class _AttendanceExceptionsSectionState
     CheckoutCorrection correction,
     CorrectionDecision decision,
   ) async {
+    OvertimeDecision? overtimeDecision;
     final confirmed = await confirmCorrectionDecision(
       context,
       correction: correction,
       decision: decision,
-      onConfirm: (note) {
+      onConfirm: (input) {
+        overtimeDecision = input.overtimeDecision;
         _controller.clearActionError();
         return _controller.reviewCorrection(
           access: widget.access,
           correctionId: correction.id,
           decision: decision,
-          note: note,
+          note: input.note,
           activeBranchId: widget.activeBranchId,
+          overtimeDecision: input.overtimeDecision,
+          approvedOvertimeHours: input.approvedOvertimeHours,
         );
       },
       failureMessage: () => _controller.actionErrorMessage,
     );
     if (!confirmed) return;
-    _afterDecision(
-      decision == CorrectionDecision.approve
-          ? 'Check-out correction approved.'
-          : 'Check-out correction rejected.',
-    );
+    _afterDecision(switch ((decision, overtimeDecision)) {
+      (CorrectionDecision.reject, _) => 'Check-out correction rejected.',
+      (CorrectionDecision.approve, OvertimeDecision.approve) =>
+        'Check-out correction and overtime approved.',
+      (CorrectionDecision.approve, OvertimeDecision.reject) =>
+        'Check-out correction approved; overtime rejected.',
+      (CorrectionDecision.approve, null) => 'Check-out correction approved.',
+    });
   }
 
   Future<void> _decideOvertime(

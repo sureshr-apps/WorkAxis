@@ -10,12 +10,14 @@ import {
   sessionStateData,
   shiftFields,
 } from "../attendance/attendanceStore";
+import { assertNoActiveOffSiteShift } from "../attendance/offSiteHours";
 import { attendanceTiming, sessionDeadlines } from "../attendance/sessionPolicy";
 import { resolveShift, type ResolvedShift } from "../attendance/shiftWindow";
 import {
   PUNCH_KINDS,
   assertInsideGeofence,
   assertPunchAllowed,
+  assertWithinSessionLimit,
   type BreakSpan,
   type DayState,
   type PunchKind,
@@ -100,6 +102,14 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     if (!branch || branch.status !== "active") throw notFound("Branch not found.");
     if (branch.organizationId !== actor.organizationId) throw denied();
 
+    if (kind === "checkIn") {
+      await assertNoActiveOffSiteShift(
+        await getDb(),
+        [actor.uid],
+        "Finish your off-site assignment before checking in.",
+      );
+    }
+
     const settingsRef = firestore.collection("organization_settings").doc(branch.organizationId);
     const timing = attendanceTiming((await settingsRef.get()).data());
     // A check-in belongs to the shift it starts (a night shift keeps the day
@@ -179,6 +189,11 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
       if (kind !== "checkIn" && data?.branchId !== branchId) {
         throw precondition("This attendance session belongs to a different branch.");
       }
+      assertWithinSessionLimit(
+        kind,
+        data?.sessionExpiresAt instanceof Timestamp ? data.sessionExpiresAt.toDate() : null,
+        now,
+      );
       const punchState = readState(data);
       assertPunchAllowed(kind, punchState, settings.get("allowBreaks") !== false);
       if (selfiePath && hasUsedSelfiePath(data, selfiePath)) {

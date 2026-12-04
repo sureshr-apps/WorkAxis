@@ -17,6 +17,7 @@ abstract final class CheckoutCorrectionMapper {
           ? DateTime.fromMillisecondsSinceEpoch(0)
           : DateTime(workDate.year, workDate.month, workDate.day),
       checkInAt: AttendanceEntryMapper.instant(data['checkInAt']),
+      scheduledHours: (data['scheduledHours'] as num?)?.toDouble(),
       recordedCheckOutAt: AttendanceEntryMapper.instant(
         data['recordedCheckOutAt'],
       ),

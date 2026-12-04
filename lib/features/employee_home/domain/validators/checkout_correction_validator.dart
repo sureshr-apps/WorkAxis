@@ -40,6 +40,24 @@ abstract final class CheckoutCorrectionValidator {
     return null;
   }
 
+  /// The most likely real check-out of [entry]: the scheduled shift end, else
+  /// check-in plus the scheduled hours; never later than [now]. Null when
+  /// neither is known.
+  static DateTime? suggestedCheckOut({
+    required AttendanceEntry entry,
+    required DateTime now,
+  }) {
+    final checkIn = entry.checkInAt;
+    final hours = entry.scheduledHours;
+    final suggested =
+        entry.scheduledEndAt ??
+        (checkIn == null || hours == null || hours <= 0
+            ? null
+            : checkIn.add(Duration(minutes: (hours * 60).round())));
+    if (suggested == null) return null;
+    return suggested.isAfter(now) ? now : suggested;
+  }
+
   /// Why [reason] cannot be sent, or null.
   static String? reasonError(String reason) {
     final trimmed = reason.trim();

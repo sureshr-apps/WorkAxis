@@ -123,3 +123,20 @@ class LocationException extends AppException {
   String get defaultUserMessage =>
       'We could not get your location. Please try again.';
 }
+
+/// A check-out or break was refused because the open session passed the
+/// organization's maximum length. The app asks the employee when they left
+/// and closes the session with a correction request instead.
+class SessionLimitExceededException extends AppException {
+  const SessionLimitExceededException([
+    super.message = 'Session limit exceeded',
+    String? userMessage,
+  ]) : super(userMessage: userMessage);
+
+  /// `details.reason` sent by the server with this refusal.
+  static const String reason = 'sessionLimitExceeded';
+
+  @override
+  String get defaultUserMessage =>
+      'Your session passed the maximum length. Tell us when you left to close it.';
+}

@@ -22,7 +22,11 @@ extension AttendanceStatusPresentation on AttendanceStatus {
 extension AttendanceEntryPresentation on AttendanceEntry {
   bool get needsReview => reviewStatus == AttendanceReviewStatus.needsReview;
 
-  String get sourceLabel => kioskEntry ? 'Kiosk' : 'Mobile';
+  /// Hours added automatically from an off-site assignment finished on site.
+  bool get isOffSiteWork => source == 'off-site-work';
+
+  String get sourceLabel =>
+      isOffSiteWork ? 'Off-site work' : (kioskEntry ? 'Kiosk' : 'Mobile');
 
   /// Up to two uppercase initials; `?` for an empty name (never throws).
   String get initials {

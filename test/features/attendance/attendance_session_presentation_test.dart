@@ -64,6 +64,65 @@ void main() {
       );
     });
 
+    test('a session past its limit waits for the employee', () {
+      final entry = nightShift(checkoutStatus: CheckoutStatus.limitExceeded);
+      final display = entry.checkoutStateDisplay!;
+      expect(entry.isOpen, isTrue);
+      expect(entry.isLimitExceeded, isTrue);
+      expect(entry.isMissingCheckout, isFalse);
+      expect(display.status, CheckoutStatus.limitExceeded);
+      expect(display.label, 'Limit exceeded – waiting for employee');
+      expect(display.type, StatusType.urgent);
+      expect(display.detail, contains('No check-out recorded.'));
+      expect(
+        display.detail,
+        contains("Hours count once the employee's correction is approved."),
+      );
+      expect(entry.checkOutLabel, 'Not recorded');
+    });
+
+    test('a missing check-out closed by the employee reads as a request', () {
+      final entry = nightShift(
+        checkoutStatus: CheckoutStatus.missing,
+        sessionClosedAt: ist(7, 13),
+        correctionStatus: CorrectionStatus.pending,
+      );
+      final display = entry.checkoutStateDisplay!;
+      expect(display.label, 'Missing check-out');
+      expect(
+        display.detail,
+        startsWith('Missing check-out – correction requested.'),
+      );
+      expect(display.detail, contains('closed at Nov 7, 2026 1:00 PM'));
+      expect(display.detail, isNot(contains('Closed by system')));
+      expect(entry.checkOutLabel, 'Missing');
+      expect(entry.correctionLabel, 'Correction pending review');
+    });
+
+    test('a rejected correction keeps the check-out missing', () {
+      final entry = nightShift(
+        checkoutStatus: CheckoutStatus.missing,
+        sessionClosedAt: ist(7, 13),
+        correctionStatus: CorrectionStatus.rejected,
+      );
+      expect(
+        entry.checkoutStateDisplay!.detail,
+        startsWith('Correction rejected.'),
+      );
+      expect(entry.correctionLabel, 'Correction rejected');
+    });
+
+    test('an approved correction is no longer missing', () {
+      final entry = nightShift(
+        checkoutStatus: CheckoutStatus.corrected,
+        sessionClosedAt: ist(7, 13),
+        correctionStatus: CorrectionStatus.approved,
+      );
+      expect(entry.isMissingCheckout, isFalse);
+      expect(entry.checkoutStateDisplay!.label, 'Corrected');
+      expect(entry.checkOutLabel, 'Corrected');
+    });
+
     test('overdue, late and corrected states have text labels', () {
       final overdue = nightShift(checkoutStatus: CheckoutStatus.overdue);
       expect(overdue.checkoutStateDisplay!.label, 'Overdue');
@@ -164,6 +223,18 @@ void main() {
       expect(summary.overtimeLabel, '1.5h potential OT · Pending');
       expect(summary.overtimeChipType, StatusType.pending);
       expect(summary.shiftWindowLabel, 'Shift 9:00 PM – 5:00 AM (next day)');
+    });
+
+    test('a session past its limit outranks an overdue one', () {
+      final summary = AttendanceDaySummary.fromEntries([
+        nightShift(id: 'a', checkoutStatus: CheckoutStatus.overdue),
+        nightShift(id: 'b', checkoutStatus: CheckoutStatus.limitExceeded),
+      ]).single;
+      expect(
+        summary.checkoutStateDisplay!.label,
+        'Limit exceeded – waiting for employee',
+      );
+      expect(summary.lastCheckOutLabel, 'Not recorded');
     });
 
     test('a finished night shift shows its next-day check-out', () {

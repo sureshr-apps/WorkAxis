@@ -20,6 +20,39 @@ class _FailingRepository implements AttendanceExceptionsRepository {
       Future<Never>.error(Exception('raw backend failure'));
 }
 
+/// Records what the controller sends with a correction review.
+class _RecordingRepository extends MockAttendanceExceptionsRepository {
+  _RecordingRepository() : super(now: fixedNow);
+
+  OvertimeDecision? overtimeDecision;
+  double? approvedOvertimeHours;
+  int reviews = 0;
+
+  @override
+  Future<void> reviewCorrection({
+    required UserAccessContext access,
+    required String correctionId,
+    required CorrectionDecision decision,
+    String? note,
+    String? activeBranchId,
+    OvertimeDecision? overtimeDecision,
+    double? approvedOvertimeHours,
+  }) {
+    reviews++;
+    this.overtimeDecision = overtimeDecision;
+    this.approvedOvertimeHours = approvedOvertimeHours;
+    return super.reviewCorrection(
+      access: access,
+      correctionId: correctionId,
+      decision: decision,
+      note: note,
+      activeBranchId: activeBranchId,
+      overtimeDecision: overtimeDecision,
+      approvedOvertimeHours: approvedOvertimeHours,
+    );
+  }
+}
+
 void main() {
   late AccessController accessController;
   late MockAttendanceExceptionsRepository repository;
@@ -110,6 +143,80 @@ void main() {
     expect(ok, isTrue);
     expect(controller.corrections, isEmpty);
     expect(controller.isSaving, isFalse);
+  });
+
+  group('overtime decided with a correction', () {
+    late _RecordingRepository recording;
+
+    setUp(() {
+      controller.dispose();
+      recording = _RecordingRepository();
+      controller = AttendanceExceptionsController(repository: recording);
+    });
+
+    test('approving passes the overtime approval and hours', () async {
+      final access = await signIn('user-oa-01', UserRole.orgAdmin);
+      await controller.load(access: access);
+
+      final ok = await controller.reviewCorrection(
+        access: access,
+        correctionId: 'corr-demo-1',
+        decision: CorrectionDecision.approve,
+        overtimeDecision: OvertimeDecision.approve,
+        approvedOvertimeHours: 1.25,
+      );
+
+      expect(ok, isTrue);
+      expect(recording.overtimeDecision, OvertimeDecision.approve);
+      expect(recording.approvedOvertimeHours, 1.25);
+    });
+
+    test('rejecting overtime sends no hours', () async {
+      final access = await signIn('user-oa-01', UserRole.orgAdmin);
+      await controller.load(access: access);
+
+      await controller.reviewCorrection(
+        access: access,
+        correctionId: 'corr-demo-1',
+        decision: CorrectionDecision.approve,
+        overtimeDecision: OvertimeDecision.reject,
+        approvedOvertimeHours: 3,
+      );
+
+      expect(recording.overtimeDecision, OvertimeDecision.reject);
+      expect(recording.approvedOvertimeHours, isNull);
+    });
+
+    test('deciding later sends no overtime decision', () async {
+      final access = await signIn('user-oa-01', UserRole.orgAdmin);
+      await controller.load(access: access);
+
+      await controller.reviewCorrection(
+        access: access,
+        correctionId: 'corr-demo-1',
+        decision: CorrectionDecision.approve,
+      );
+
+      expect(recording.reviews, 1);
+      expect(recording.overtimeDecision, isNull);
+      expect(recording.approvedOvertimeHours, isNull);
+    });
+
+    test('rejecting the correction never decides overtime', () async {
+      final access = await signIn('user-oa-01', UserRole.orgAdmin);
+      await controller.load(access: access);
+
+      await controller.reviewCorrection(
+        access: access,
+        correctionId: 'corr-demo-1',
+        decision: CorrectionDecision.reject,
+        overtimeDecision: OvertimeDecision.approve,
+        approvedOvertimeHours: 2,
+      );
+
+      expect(recording.overtimeDecision, isNull);
+      expect(recording.approvedOvertimeHours, isNull);
+    });
   });
 
   test(

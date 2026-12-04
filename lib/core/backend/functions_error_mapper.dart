@@ -22,6 +22,9 @@ AppException mapFunctionsError(FirebaseFunctionsException e, StackTrace st) {
       return NetworkException('Callable ${e.code}');
     case 'deadline-exceeded':
       return RequestTimeoutException('Callable ${e.code}');
+    case 'failed-precondition'
+        when _reason(e.details) == SessionLimitExceededException.reason:
+      return SessionLimitExceededException('Callable ${e.code}', serverMessage);
     case 'invalid-argument':
     case 'already-exists':
     case 'failed-precondition':
@@ -34,3 +37,6 @@ AppException mapFunctionsError(FirebaseFunctionsException e, StackTrace st) {
       return mapBackendError(e, st);
   }
 }
+
+String? _reason(Object? details) =>
+    details is Map ? details['reason'] as String? : null;

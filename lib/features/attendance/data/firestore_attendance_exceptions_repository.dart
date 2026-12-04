@@ -70,6 +70,19 @@ class FirestoreAttendanceExceptionsRepository
   }
 
   @override
+  Future<void> closeSessionWithCorrection({
+    required UserAccessContext access,
+    required DateTime checkOutAt,
+    required String reason,
+  }) async {
+    AttendanceExceptionsScope.requester(access);
+    await gateway.call('CloseSessionWithCorrection', {
+      'checkOutAt': checkOutAt.toUtc().toIso8601String(),
+      'reason': reason.trim(),
+    });
+  }
+
+  @override
   Future<List<CheckoutCorrection>> getPendingCorrections({
     required UserAccessContext access,
     String? activeBranchId,
@@ -107,13 +120,22 @@ class FirestoreAttendanceExceptionsRepository
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
+    OvertimeDecision? overtimeDecision,
+    double? approvedOvertimeHours,
   }) async {
     final scope = AttendanceExceptionsScope.reviewer(access, activeBranchId);
     final trimmed = note?.trim();
+    final decideOvertime =
+        decision == CorrectionDecision.approve && overtimeDecision != null;
     await gateway.call('ReviewCheckoutCorrection', {
       'id': correctionId,
       'decision': decision.name,
       if (trimmed != null && trimmed.isNotEmpty) 'note': trimmed,
+      if (decideOvertime) 'overtimeDecision': overtimeDecision.name,
+      if (decideOvertime &&
+          overtimeDecision == OvertimeDecision.approve &&
+          approvedOvertimeHours != null)
+        'approvedOvertimeHours': approvedOvertimeHours,
       'activeBranchId': ?scope.branchId,
     });
   }

@@ -595,8 +595,10 @@ Apply `functions/db/migrations/008_off_site_work.sql` and
 `functions/db/migrations/009_off_site_work_destination_coordinates.sql` before
 deploying the off-site work data operations. Assignment metadata and immutable milestone
 events are authoritative in PostgreSQL. The feature is separate from attendance:
-the operations do not read or update attendance state, and they do not apply an
-attendance geofence.
+the operations do not apply an attendance geofence, and an ordinary assignment
+neither reads nor updates attendance (the employee stays checked in while
+working and checks out at the branch). The one exception is an assignment
+created with `finishWithoutReturn`, described below.
 
 | Operation | Who may call | Key vars | Response keys |
 | --- | --- | --- | --- |
@@ -621,6 +623,35 @@ and are checked against the assignment before being persisted. The assigned
 Branch Manager may upload evidence to their own path. Assignment
 creation stores an `assigned` event without a location. No operation records
 route locations.
+
+**Finish without returning.** `CreateOffSiteWorkAssignment` accepts an optional
+boolean `finishWithoutReturn` (default false; migration
+`015_off_site_finish_without_return.sql` adds the column). For such an
+assignment the employee checks out at the workplace first, then does the work,
+and the time from `started` to `completed` (or `unable_to_complete`) is added
+to attendance as working hours. Check-out is unchanged and still checks the
+branch geofence. The rules:
+
+- `started` is refused unless the employee has no open session and has a
+  closed session at the assignment's branch from the last day or two (the
+  session is stored as `attendance_source_entry_id`), and no other flagged
+  assignment in progress.
+- `returned_to_branch` is rejected: no return is needed.
+- Checking in (self-service or manager group attendance) is refused while a
+  flagged assignment is `in_progress` or `arrived`.
+- On `completed` / `unable_to_complete` the server writes an
+  `attendance_entries/offsite_{assignmentId}` document: a closed session from
+  the start to the finish event with `source: "off-site-work"`, on the shift
+  date and schedule of the session the employee checked out of, so payroll
+  counts the hours and any beyond the schedule become potential overtime for a
+  manager to approve like other overtime. The document id comes from the
+  assignment, so a retry never duplicates it.
+- Attendance is in Firestore and the assignment in SQL, so the entry is
+  written after the milestone commits. If that fails, the assignment keeps its
+  new status with `attendanceEntryId` null and the 15-minute
+  `sweepAttendanceSessions` job writes the entry (up to 14 days back).
+- Assignment responses include `finishWithoutReturn`, `attendanceEntryId` and,
+  in detail responses once the entry exists, `countedHours`.
 
 New clients choose a destination on the map and send both WGS84 coordinates.
 The server validates and stores the pair. Older clients may omit both fields;
@@ -652,6 +683,12 @@ history indexes rather than scanning the table.
 | `SaveEmployeeSchedule` | Org Admin (own org); Branch Manager (employee assigned to active branch) | `memberId`, `effectiveFrom` (`YYYY-MM-DD`), `dailyWorkHours`, `shiftHours`, `weeklyDaysOff` (required; weekday values 0–6; empty means no weekly day off); Branch Manager supplies `activeBranchId` | `{ saved: true }` |
 | `SaveEmployeeCompensation` | Org Admin (own org); Branch Manager (employee assigned to active branch) | `memberId`, `effectiveFrom` (`YYYY-MM-DD`), `monthlySalary`; Branch Manager supplies `activeBranchId` | `{ saved: true }` |
 | `GetMonthlyPayroll` | Employee (self); Org Admin (own org); Branch Manager (self and employees in active assigned branch) | `month` (`YYYY-MM`); Branch Manager supplies `activeBranchId` | `{ month, basis, overtimeEnabled, paySlips }` |
+
+`GetMonthlyPayroll` views: `self` (the caller), `employee` (one payslip;
+Org Admins may pick employees and Branch Managers, a Branch Manager only
+employees of the active branch), `branchSummary` (Branch Manager: the
+branch's employees) and `organizationSummary` (Org Admin: employees and
+Branch Managers, split evenly across each person's active branches).
 
 Schedule and salary changes are separate operations and cannot be backdated.
 `weeklyDaysOff` replaced the single `weeklyDayOff` field: schedule history
@@ -725,11 +762,21 @@ Scheduled shift end, actual check-out and session expiry are separate.
   `checkoutOverdueAt`. The session stays open: the employee may still be
   working. A later check-out is recorded as it happened and marked
   `checkoutStatus: late` with `needsReview`.
-- **Missing check-out.** Past `sessionExpiresAt` the sweep closes the session
-  without writing a check-out: `open: false`, `status: incomplete`,
-  `checkoutStatus: missing`, `reviewStatus: needsReview` and
-  `sessionClosure: { closedAt, closedBy: "system", reason: "maxSessionExceeded" }`.
-  The employee can then check in again.
+- **Limit exceeded.** Sessions are never closed automatically. Past
+  `sessionExpiresAt` the sweep only flags the entry (`checkoutStatus:
+  limitExceeded`, `status: incomplete`, `reviewStatus: needsReview`); the
+  session stays open, so the employee still sees only Check Out. A check-out
+  or break after the limit is refused by `recordAttendancePunch` with
+  `failed-precondition` and `details: { reason: "sessionLimitExceeded" }`
+  whether or not the sweep has run. The app then asks when they left and
+  calls `CloseSessionWithCorrection`, which closes the session without
+  writing a check-out (`open: false`, `checkoutStatus: missing`,
+  `sessionClosure: { closedAt, closedBy: "employee", reason:
+  "maxSessionExceeded" }`) and creates the correction in the same
+  transaction; the employee can then check in. Payroll counts an open
+  session only while it is within its limit; past it the day counts nothing
+  until the correction is approved. (Entries closed by the earlier version
+  carry `closedBy: "system"`.)
 - **Overtime.** At check-out the hours worked on that shift date beyond
   `scheduledHours` (less breaks) are split across its sessions in check-in
   order as `potentialOvertimeHours`, with `overtimeStatus: pending` when
@@ -738,7 +785,8 @@ Scheduled shift end, actual check-out and session expiry are separate.
 | Operation | Who may call | Key vars | Response |
 | --- | --- | --- | --- |
 | `RequestCheckoutCorrection` | Employee, or Branch Manager for their own attendance | `entryId`, `checkOutAt` (ISO), `reason` (1-500) | `{ correction: { id, status: "pending" } }` |
-| `ReviewCheckoutCorrection` | Org Admin (own org); Branch Manager (active branch); never one's own attendance | `id`, `decision` (`approve`\|`reject`), `note?`; Branch Manager supplies `activeBranchId` | `{ correction: { id, status } }` |
+| `CloseSessionWithCorrection` | Employee, or Branch Manager for their own attendance; only for the caller's open session past its limit | `checkOutAt` (ISO), `reason` (1-500) | `{ correction: { id, entryId, status: "pending" } }` |
+| `ReviewCheckoutCorrection` | Org Admin (own org); Branch Manager (active branch); never one's own attendance | `id`, `decision` (`approve`\|`reject`), `note?`, `overtimeDecision?` (`approve`\|`reject`, with approval only), `approvedOvertimeHours?` (default: all potential hours, capped at it); Branch Manager supplies `activeBranchId` | `{ correction: { id, status }, overtime: { potentialOvertimeHours, overtimeStatus, approvedOvertimeHours } \| null }` |
 | `ReviewOvertime` | Same as above | `entryId`, `decision`, `approvedHours?` (default: all potential hours; at most the potential, two decimals); Branch Manager supplies `activeBranchId` | `{ overtime: { entryId, overtimeStatus, approvedOvertimeHours } }` |
 
 A correction may be requested for a `missing` or `late` check-out with no
@@ -751,8 +799,12 @@ entry's `checkOutAt` to the requested time with `checkOutSource: correction`,
 keeps the original late check-out as `recordedCheckOutAt` and any
 `sessionClosure`, marks it `status: present`, `checkoutStatus: corrected`,
 `reviewStatus: verified`, and recomputes the shift date's overtime (an
-approval above the new potential is reduced to it). Rejection only sets
-`correctionStatus: rejected`.
+approval above the new potential is reduced to it). With `overtimeDecision`
+the session's overtime is decided in the same step, so the manager approves
+once; without it the overtime stays pending. Rejection only sets
+`correctionStatus: rejected`. Approving or rejecting overtime on a `late`
+check-out also marks its attendance review `verified`. Correction documents
+carry `scheduledHours` so the app can estimate overtime before approval.
 
 Timing settings live in `organization_settings/{organizationId}`:
 `earlyCheckInMinutes` (0-480, default 120), `checkoutReminderMinutes` (0-240,
