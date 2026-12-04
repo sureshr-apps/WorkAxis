@@ -14,9 +14,11 @@ except the Cloud SQL connection used for migrations (see "Database access").
 | `play-store.yml` | Android app changes pushed to `main`, or manual run | on an app change, runs `verify.yml`, selects the next patch version, builds a signed App Bundle, and publishes it to the configured closed testing track. Manual runs default to validation-only; uncheck that option to publish. It cannot publish to `production` |
 
 Deployments are serialised (`concurrency: deploy-main`) and are never cancelled
-midway. Android `versionCode` is `(GitHub run ID % 2,000,000,000) + 100`: this
-avoids per-workflow run-number collisions and stays below Android's 2.1 billion
-limit. The sequence increments until the modulo interval wraps.
+midway. Android `versionCode` is the Unix time in seconds when the build runs:
+it only ever rises, is shared by every workflow, and stays below Android's 2.1
+billion limit until 2036. (Builds up to 1.0.24 used `(GitHub run ID %
+2,000,000,000) + 100`, which went backwards when the run ID passed a multiple of
+2 billion and made Play refuse the upload.)
 Play closed-test uploads are serialized and Fastlane is pinned to `2.242.0`. The
 Play workflow triggers for changes under `android/`, `assets/`, `lib/`,
 `pubspec.yaml`, or `pubspec.lock` (and for edits to its own workflow file).
@@ -78,7 +80,7 @@ tag for that release. The next published bundle increments its patch component
 (for example, `1.0.1`, then `1.0.2`). The first release uses the pubspec base as
 the starting point, so the current `1.0.0` base produces `1.0.1`. Validation-only
 runs reuse the latest version and do not create a tag. Android `versionCode`
-continues to use the unique GitHub run ID calculation above.
+uses the Unix-seconds calculation above.
 
 In the GitHub Actions form, **Validate Play access and the bundle without
 publishing** is checked by default. This uses Fastlane's `validate_only` mode to

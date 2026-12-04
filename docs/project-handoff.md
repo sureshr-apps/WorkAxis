@@ -133,7 +133,7 @@ Status is based on the code and the last test run. Areas marked "verify" should 
 5. Confirm the full description matches the final build. Remove any feature bullet the release doesn't include.
 6. Add SHA-1 fingerprints to the Android Firebase app: the upload key (`keytool -list -v -keystore android\upload-keystore.jks`), and the Play app signing key (from Play Console under App integrity).
 7. Check the Google Maps API key restrictions. The geofence map uses `google_maps_flutter`. HANDOFF notes the key may need the new Android package name and SHA-1 added. Confirm the map renders in the Play build.
-8. Use a higher version code for every upload. The corrected local bundle is version code `2`; CI now uses the repository-wide GitHub run ID to avoid collisions across workflows. Keep the sequence increasing.
+8. Use a higher version code for every upload. The corrected local bundle is version code `2`; CI now uses the Unix time in seconds, which is shared by every workflow and only rises. Keep the sequence increasing.
 
 ### 6.2 Backend and operations
 1. **Decommission the old WorkAxis resources in `omniretail-60c71`** after the new project is verified: 12 `workaxis` functions, hosting site `workaxis-portal`, and bucket `workaxis-attachments`. Do not touch the OmniRetail data.
@@ -227,7 +227,7 @@ Full rules are in `AGENTS.md` and `STITCH_FIDELITY_RULES.md`. The ones that matt
 - `play-store.yml`: manual run from `main`. Runs verification, builds a signed App Bundle, and uploads a completed release to the configured closed testing track.
 - `android.yml`: builds a signed APK on app changes. Artifact name `workaxis-apk-<run number>`.
 - Deploys are serialized (`concurrency: deploy-main`).
-- The Android `versionCode` in CI uses GitHub's repository-wide run ID.
+- The Android `versionCode` in CI is the build's Unix time in seconds (the earlier GitHub-run-ID formula wrapped and went backwards).
 
 **Manual deploys (if CI is unavailable)**
 ```powershell

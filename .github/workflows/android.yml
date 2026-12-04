@@ -69,7 +69,12 @@ jobs:
             exit 1
           fi
 
-          BUILD_NUMBER=$((GITHUB_RUN_ID % 2000000000 + 100))
+          # Play needs every upload's version code to be higher than the last.
+          # Unix seconds only ever rise, are above every code used so far and
+          # stay below Play's 2,100,000,000 limit until 2036. (The earlier
+          # run-ID-modulo formula went backwards when the run ID passed a
+          # multiple of 2,000,000,000.)
+          BUILD_NUMBER=$(date -u +%s)
           BUILD_ARGS=(--build-number="$BUILD_NUMBER")
           if [[ -n "$BUILD_NAME" ]]; then
             if [[ ! "$BUILD_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
