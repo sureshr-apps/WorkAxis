@@ -10,13 +10,10 @@ import {
   sessionStateData,
   shiftFields,
 } from "../attendance/attendanceStore";
-import { overtimePending } from "../notifications/messages";
-import { pushTo } from "../notifications/notify";
-import { defaultNotifier } from "../notifications/push";
-import { managersOf } from "../notifications/recipients";
 import { loadEntryAlerts, planAlertClosures } from "../attendance/locationAlertStore";
 import { locationTracking } from "../attendance/locationTracking";
 import { assertNoActiveOffSiteShift } from "../attendance/offSiteHours";
+import { loadWindowsForWorkDate } from "../attendance/overtimeWindows";
 import { attendanceTiming, sessionDeadlines } from "../attendance/sessionPolicy";
 import { resolveShift, type ResolvedShift } from "../attendance/shiftWindow";
 import {
@@ -144,11 +141,14 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     const newEntryRef = kind === "checkIn" ? entries.doc() : null;
     const stamp = Timestamp.fromDate(now);
     let distanceMeters: number | null = null;
-    let pendingOvertimeHours = 0;
+    // Accepted overtime windows decide the overtime a check-out earns; they
+    // are read here, like the schedule, because they live in SQL.
+    const windows = kind === "checkOut"
+      ? await loadWindowsForWorkDate(await getDb(), branch.organizationId, actor.uid, workDate)
+      : [];
 
     await firestore.runTransaction(async (tx) => {
       distanceMeters = null;
-      pendingOvertimeHours = 0;
       const state = await tx.get(stateRef);
       const guardedEntryId = typeof state.get("activeEntryId") === "string"
         ? state.get("activeEntryId") as string
@@ -255,7 +255,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           now,
           locationTracking(settings.data()).countGapsAsUnauthorized,
         );
-        const overtime = await recomputeDayOvertime(firestore, tx, actor.uid, branch.organizationId, workDate, {
+        await recomputeDayOvertime(firestore, tx, actor.uid, branch.organizationId, workDate, windows, {
           id: targetRef.id,
           checkOutAt: now,
           extra: {
@@ -267,7 +267,6 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           },
         });
         for (const update of alertPlan.updates) tx.update(update.ref, update.data);
-        if (overtime.overtimeStatus === "pending") pendingOvertimeHours = overtime.potentialOvertimeHours;
         tx.delete(stateRef);
       } else if (kind === "breakStart") {
         tx.update(targetRef, {
@@ -289,13 +288,6 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
         tx.update(targetRef, { breaks: next });
       }
     });
-
-    if (pendingOvertimeHours > 0) {
-      const db = await getDb();
-      await pushTo({ db, notifier: defaultNotifier() },
-        () => managersOf(db, branch.organizationId, branchId, { excludeUid: actor.uid }),
-        overtimePending(member.fullName, pendingOvertimeHours));
-    }
 
     return {
       entryId: newEntryRef?.id ?? activeEntryId,

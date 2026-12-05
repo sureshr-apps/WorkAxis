@@ -8,6 +8,7 @@ import {
 import type { SqlExecutor } from "../db/executor";
 import { weeklyDaysOffFrom } from "../util/weeklyDaysOff";
 import { potentialOvertimeBySession, type ClosedSession, type TimedBreak } from "./overtime";
+import { windowOvertimeBySession, type OvertimeWindow } from "./overtimeWindows";
 import type { SessionDeadlines, AttendanceTiming } from "./sessionPolicy";
 import { addDays, type ScheduleSpan, type ShiftWindow } from "./shiftWindow";
 
@@ -117,26 +118,23 @@ export function entryBreaks(data: DocumentData | undefined): TimedBreak[] {
   });
 }
 
-/** A manager's overtime decision applied with a check-out correction. */
-export interface OvertimeDecisionInput {
-  decision: "approve" | "reject";
-  /** Approved hours; defaults to all potential hours, capped at it. */
-  hours?: number;
-}
-
 /** The pending session's overtime after a recompute. */
 export interface SessionOvertime {
+  /** Hours worked beyond the scheduled hours (paid only inside accepted windows). */
   potentialOvertimeHours: number;
-  overtimeStatus: string;
+  /** "approved" when worked time fell inside accepted windows, else "none". */
+  overtimeStatus: "none" | "approved";
   approvedOvertimeHours: number | null;
 }
 
 /**
- * Recomputes the potential overtime of every closed session of one employee's
- * shift date and writes it. [pending] supplies a check-out being written in
- * the same transaction, optionally with an overtime decision for it.
- * Approved hours never exceed the new potential, and a session without
- * overtime returns to "none". All reads happen before writes.
+ * Recomputes the overtime of every closed session of one employee's shift date
+ * and writes it. [pending] supplies a check-out being written in the same
+ * transaction. Overtime is agreed beforehand: a session's approved hours are the
+ * time it worked inside the employee's accepted [windows] (breaks excluded);
+ * work beyond the schedule outside a window stays as potential hours, shown as
+ * extra time and not paid. The result is derived, so recomputing is idempotent.
+ * All reads happen before writes.
  */
 export async function recomputeDayOvertime(
   firestore: Firestore,
@@ -144,12 +142,11 @@ export async function recomputeDayOvertime(
   employeeId: string,
   organizationId: string,
   workDate: string,
+  windows: readonly OvertimeWindow[],
   pending: {
     id: string;
     checkOutAt: Date;
     extra?: DocumentData;
-    overtime?: OvertimeDecisionInput;
-    reviewer?: DocumentData;
     /** Creates the pending session (it does not exist yet) with its overtime. */
     create?: { data: DocumentData; checkInAt: Date; breaks?: TimedBreak[] };
   },
@@ -185,64 +182,66 @@ export async function recomputeDayOvertime(
       breaks: creating.breaks ?? [],
     });
   }
-  // Overtime applies only to scheduled shifts.
-  const potential = scheduledHours === null
+  // Extra time beyond the schedule exists only for scheduled shifts.
+  const beyondSchedule = scheduledHours === null
     ? new Map<string, number>()
     : potentialOvertimeBySession(sessions, scheduledHours);
+  const inWindows = windowOvertimeBySession(sessions, windows);
+  const outcome = (id: string) => {
+    const counted = inWindows.get(id) ?? { hours: 0, windowIds: [] };
+    return {
+      potential: beyondSchedule.get(id) ?? 0,
+      approved: counted.hours,
+      windowIds: counted.hours > 0 ? counted.windowIds : [],
+    };
+  };
+  const overtimeFields = (id: string): DocumentData => {
+    const { potential, approved, windowIds } = outcome(id);
+    return {
+      potentialOvertimeHours: potential,
+      overtimeStatus: approved > 0 ? "approved" : "none",
+      approvedOvertimeHours: approved > 0 ? approved : FieldValue.delete(),
+      overtimeRequestIds: approved > 0 ? windowIds : FieldValue.delete(),
+    };
+  };
+  const summary = (id: string): SessionOvertime => {
+    const { potential, approved } = outcome(id);
+    return {
+      potentialOvertimeHours: potential,
+      overtimeStatus: approved > 0 ? "approved" : "none",
+      approvedOvertimeHours: approved > 0 ? approved : null,
+    };
+  };
   let result: SessionOvertime = { potentialOvertimeHours: 0, overtimeStatus: "none", approvedOvertimeHours: null };
   for (const doc of snapshot.docs) {
     const data = doc.data();
-    const hours = potential.get(doc.id) ?? 0;
     const isPending = doc.id === pending.id;
-    const update: DocumentData = isPending ? { ...(pending.extra ?? {}) } : {};
-    update.potentialOvertimeHours = hours;
-    const status = typeof data.overtimeStatus === "string" ? data.overtimeStatus : "none";
-    if (hours <= 0) {
-      update.overtimeStatus = "none";
-      update.approvedOvertimeHours = FieldValue.delete();
-    } else if (isPending && pending.overtime) {
-      // Decided together with the correction: one approval for the manager.
-      if (pending.overtime.decision === "approve") {
-        const approved = Math.round(Math.min(pending.overtime.hours ?? hours, hours) * 100) / 100;
-        update.overtimeStatus = approved > 0 ? "approved" : "rejected";
-        update.approvedOvertimeHours = approved > 0 ? approved : FieldValue.delete();
-      } else {
-        update.overtimeStatus = "rejected";
-        update.approvedOvertimeHours = FieldValue.delete();
-      }
-      Object.assign(update, pending.reviewer ?? {});
-    } else if (status === "none") {
-      update.overtimeStatus = "pending";
-    } else if (status === "approved" && Number(data.approvedOvertimeHours) > hours) {
-      update.approvedOvertimeHours = hours;
-    }
-    if (isPending) {
-      const finalStatus = (update.overtimeStatus as string | undefined) ?? status;
-      const approvedValue = update.approvedOvertimeHours;
-      result = {
-        potentialOvertimeHours: hours,
-        overtimeStatus: finalStatus,
-        approvedOvertimeHours: typeof approvedValue === "number"
-          ? approvedValue
-          : finalStatus === "approved" ? Number(data.approvedOvertimeHours ?? 0) : null,
-      };
-    }
-    if (doc.id === pending.id || hours !== data.potentialOvertimeHours ||
-        update.overtimeStatus !== undefined || update.approvedOvertimeHours !== undefined) {
-      tx.update(doc.ref, update);
+    const { potential, approved } = outcome(doc.id);
+    if (isPending) result = summary(doc.id);
+    const unchanged = data.potentialOvertimeHours === potential &&
+      (approved > 0
+        ? data.overtimeStatus === "approved" && data.approvedOvertimeHours === approved
+        : data.overtimeStatus === "none" && data.approvedOvertimeHours === undefined);
+    if (isPending || !unchanged) {
+      tx.update(doc.ref, { ...(isPending ? pending.extra ?? {} : {}), ...overtimeFields(doc.id) });
     }
   }
   if (creating) {
-    const hours = potential.get(pending.id) ?? 0;
     tx.set(firestore.collection(ENTRIES).doc(pending.id), {
       ...creating.data,
       ...(pending.extra ?? {}),
-      potentialOvertimeHours: hours,
-      overtimeStatus: hours > 0 ? "pending" : "none",
+      ...stripDeletes(overtimeFields(pending.id)),
     });
-    result = { potentialOvertimeHours: hours, overtimeStatus: hours > 0 ? "pending" : "none", approvedOvertimeHours: null };
+    result = summary(pending.id);
   }
   return result;
+}
+
+/** A new document cannot hold field deletions: leave those fields out. */
+function stripDeletes(fields: DocumentData): DocumentData {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => !(value instanceof FieldValue)),
+  );
 }
 
 export type { AttendanceTiming };

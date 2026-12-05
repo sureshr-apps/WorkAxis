@@ -9,6 +9,7 @@ import { membersOps } from "./ops/members";
 import { organizationLicenseOps } from "./ops/organizationLicenses";
 import { organizationsOps } from "./ops/organizations";
 import { offSiteWorkOps } from "./ops/offSiteWork";
+import { overtimeRequestOps } from "./ops/overtimeRequests";
 import { returnsOps } from "./ops/returns";
 import { workforceOps } from "./ops/workforce";
 import { payrollOps } from "./ops/payroll";
@@ -26,6 +27,7 @@ export const operations: OperationRegistry = {
   ...leavesOps,
   ...leavePolicyOps,
   ...offSiteWorkOps,
+  ...overtimeRequestOps,
   ...dashboardsOps,
   ...licensePlanOps,
   ...organizationLicenseOps,

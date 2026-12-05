@@ -59,7 +59,9 @@ describe("push routes", () => {
     const all = [
       msg.checkoutReminder(), msg.checkoutOverdueForEmployee(), msg.checkoutOverdueForManagers("Eve"),
       msg.sessionLimitForEmployee(), msg.sessionLimitForManagers("Eve"), msg.correctionRequested("Eve"),
-      msg.correctionDecided(true), msg.overtimePending("Eve", 2.5), msg.overtimeDecided(true, 2),
+      msg.correctionDecided(true), msg.overtimeAskedOfEmployee("Meera", "Sat 6 Dec, 6:00 pm to 8:00 pm", "o1"),
+      msg.overtimeAskedByEmployee("Eve", "Sat 6 Dec, 6:00 pm to 8:00 pm"),
+      msg.overtimeDecided(true, "Eve", "Sat 6 Dec, 6:00 pm to 8:00 pm"), msg.overtimeCancelled("Eve", "Sat 6 Dec"),
       msg.locationAlert("Eve", "outside", 15), msg.locationAlert("Eve", "locationOff", 15),
       msg.locationAlert("Eve", "mockedLocation"), msg.locationAlert("Eve", "trackingInterrupted"),
       msg.leaveSubmitted("Eve", "2026-11-24", "2026-11-25"), msg.leaveDecided(false),
@@ -71,7 +73,10 @@ describe("push routes", () => {
       assert.doesNotMatch(`${message.title} ${message.body}`, /\d{1,3}\.\d{4,}/); // no coordinates
     }
     assert.match(msg.locationAlert("Eve", "outside", 15).body, /Eve .*over 15 minutes/);
-    assert.match(msg.overtimePending("Eve", 2.5).body, /2.5 h/);
+    assert.match(msg.overtimeAskedByEmployee("Eve", "Sat 6 Dec, 6:00 pm to 8:00 pm").body, /Eve asked to work overtime on Sat 6 Dec/);
+    assert.equal(routeFor("overtime", "employee"), "/employee/overtime");
+    assert.equal(routeFor("overtime", "branchManager"), "/branch-manager/overtime");
+    assert.equal(routeFor("overtime", "orgAdmin"), "/organization/overtime");
     // Without a name the wording stays natural.
     assert.match(msg.correctionRequested(null).body, /^An employee/);
   });

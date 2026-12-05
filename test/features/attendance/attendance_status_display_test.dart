@@ -55,17 +55,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a day card shows overdue check-out and pending overtime', (
+  testWidgets('a day card shows overdue check-out and unpaid extra time', (
     tester,
   ) async {
     final summary = AttendanceDaySummary.fromEntries([
       nightShift(id: 'a', checkoutStatus: CheckoutStatus.overdue),
-      nightShift(
-        id: 'b',
-        checkOutAt: ist(6, 22),
-        potentialOvertimeHours: 2,
-        overtimeStatus: OvertimeStatus.pending,
-      ),
+      nightShift(id: 'b', checkOutAt: ist(6, 22), potentialOvertimeHours: 2),
     ]).single;
     await pumpBody(
       tester,
@@ -78,7 +73,7 @@ void main() {
 
     expect(find.text('Last out: Overdue'), findsOneWidget);
     expect(find.text('Overdue'), findsOneWidget);
-    expect(find.text('2h potential OT · Pending'), findsOneWidget);
+    expect(find.text('2h extra time (unpaid)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

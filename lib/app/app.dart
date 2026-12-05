@@ -34,6 +34,7 @@ import 'package:workaxis/features/returns/presentation/controllers/returns_contr
 import 'package:workaxis/features/leaves/presentation/controllers/leaves_controller.dart';
 import 'package:workaxis/features/leave_policy/presentation/controllers/leave_policy_controller.dart';
 import 'package:workaxis/features/off_site_work/presentation/controllers/off_site_work_controller.dart';
+import 'package:workaxis/features/overtime/presentation/controllers/overtime_controller.dart';
 import 'package:workaxis/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:workaxis/features/location_tracking/domain/services/shift_location_tracker.dart';
 import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_controller.dart';
@@ -78,6 +79,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
   late final LeavesController _leavesController;
   late final LeavePolicyController _leavePolicyController;
   late final OffSiteWorkController _offSiteWorkController;
+  late final OvertimeController _overtimeController;
   late final ReportsController _reportsController;
   late final PayslipsController _payslipsController;
   late final SettingsController _settingsController;
@@ -162,6 +164,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
         _locationTrackingController,
       ),
     );
+    _overtimeController = OvertimeController(
+      repository: repos.overtimeRepository,
+    );
     _reportsController = ReportsController(repository: repos.reportsRepository);
     _payslipsController = PayslipsController(
       repository: repos.payrollRepository,
@@ -176,6 +181,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
       _returnsController,
       _leavesController,
       _offSiteWorkController,
+      _overtimeController,
       _organizationMembersController,
       _assetsController,
       _reportsController,
@@ -253,6 +259,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
     _leavesController.dispose();
     _leavePolicyController.dispose();
     _offSiteWorkController.dispose();
+    _overtimeController.dispose();
     _reportsController.dispose();
     _payslipsController.dispose();
     _settingsController.dispose();
@@ -335,6 +342,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
         ),
         ChangeNotifierProvider<OffSiteWorkController>.value(
           value: _offSiteWorkController,
+        ),
+        ChangeNotifierProvider<OvertimeController>.value(
+          value: _overtimeController,
         ),
         ChangeNotifierProvider<ReportsController>.value(
           value: _reportsController,

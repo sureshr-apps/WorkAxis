@@ -93,6 +93,10 @@ export const ORGANIZATION_DELETE_STEPS: ReadonlyArray<{
     sql: `DELETE FROM leave_request WHERE organization_id = $1`,
   },
   {
+    name: "overtime requests",
+    sql: `DELETE FROM overtime_request WHERE organization_id = $1`,
+  },
+  {
     name: "off-site work assignments",
     sql: `DELETE FROM off_site_work_assignment WHERE organization_id = $1`,
   },

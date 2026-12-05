@@ -4,11 +4,10 @@ import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/state/request_generation.dart';
 import 'package:workaxis/core/state/safe_notifier.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
-import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/domain/models/checkout_correction.dart';
 import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
 
-/// Pending check-out corrections and overtime for a manager to decide:
+/// Pending check-out corrections for a manager to decide:
 /// organization-wide for Org Admins, the active branch for Branch Managers.
 /// Created per screen; [reset] clears it when the active branch changes.
 class AttendanceExceptionsController extends ChangeNotifier
@@ -22,7 +21,6 @@ class AttendanceExceptionsController extends ChangeNotifier
   /// Bumped by [reset]; decisions started before it must not touch state.
   int _epoch = 0;
   List<CheckoutCorrection> _corrections = const [];
-  List<AttendanceEntry> _overtime = const [];
   bool _isLoading = false;
   bool _hasLoaded = false;
   bool _isSaving = false;
@@ -30,13 +28,12 @@ class AttendanceExceptionsController extends ChangeNotifier
   String? _actionErrorMessage;
 
   List<CheckoutCorrection> get corrections => _corrections;
-  List<AttendanceEntry> get overtime => _overtime;
   bool get isLoading => _isLoading;
   bool get hasLoaded => _hasLoaded;
   bool get isSaving => _isSaving;
   String? get errorMessage => _errorMessage;
   String? get actionErrorMessage => _actionErrorMessage;
-  int get pendingCount => _corrections.length + _overtime.length;
+  int get pendingCount => _corrections.length;
 
   Future<void> load({
     required UserAccessContext access,
@@ -47,19 +44,12 @@ class AttendanceExceptionsController extends ChangeNotifier
     _errorMessage = null;
     notifyListeners();
     try {
-      final results = await Future.wait([
-        repository.getPendingCorrections(
-          access: access,
-          activeBranchId: activeBranchId,
-        ),
-        repository.getPendingOvertime(
-          access: access,
-          activeBranchId: activeBranchId,
-        ),
-      ]);
+      final corrections = await repository.getPendingCorrections(
+        access: access,
+        activeBranchId: activeBranchId,
+      );
       if (!_requests.isCurrent(token)) return;
-      _corrections = List.unmodifiable(results[0] as List<CheckoutCorrection>);
-      _overtime = List.unmodifiable(results[1] as List<AttendanceEntry>);
+      _corrections = List.unmodifiable(corrections);
       _hasLoaded = true;
     } catch (e, st) {
       if (!_requests.isCurrent(token)) return;
@@ -73,61 +63,27 @@ class AttendanceExceptionsController extends ChangeNotifier
     notifyListeners();
   }
 
-  /// Approves or rejects a correction. An approval may decide the session's
-  /// overtime in the same step ([overtimeDecision]; null decides it later);
-  /// a rejection never decides overtime.
+  /// Approves or rejects a correction.
   Future<bool> reviewCorrection({
     required UserAccessContext access,
     required String correctionId,
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
-    OvertimeDecision? overtimeDecision,
-    double? approvedOvertimeHours,
-  }) {
-    final overtime = decision == CorrectionDecision.approve
-        ? overtimeDecision
-        : null;
-    return _decide(
-      access: access,
-      activeBranchId: activeBranchId,
-      fallback: 'This correction could not be reviewed.',
-      request: () => repository.reviewCorrection(
-        access: access,
-        correctionId: correctionId,
-        decision: decision,
-        note: _blankToNull(note),
-        activeBranchId: activeBranchId,
-        overtimeDecision: overtime,
-        approvedOvertimeHours: overtime == OvertimeDecision.approve
-            ? approvedOvertimeHours
-            : null,
-      ),
-    );
-  }
-
-  Future<bool> reviewOvertime({
-    required UserAccessContext access,
-    required String entryId,
-    required OvertimeDecision decision,
-    double? approvedHours,
-    String? activeBranchId,
   }) => _decide(
     access: access,
     activeBranchId: activeBranchId,
-    fallback: 'This overtime could not be reviewed.',
-    request: () => repository.reviewOvertime(
+    fallback: 'This correction could not be reviewed.',
+    request: () => repository.reviewCorrection(
       access: access,
-      entryId: entryId,
+      correctionId: correctionId,
       decision: decision,
-      approvedHours: decision == OvertimeDecision.approve
-          ? approvedHours
-          : null,
+      note: _blankToNull(note),
       activeBranchId: activeBranchId,
     ),
   );
 
-  /// Runs a decision and, on success, reloads both lists so the decided item
+  /// Runs a decision and, on success, reloads the list so the decided item
   /// leaves and anything decided elsewhere is reflected.
   Future<bool> _decide({
     required UserAccessContext access,
@@ -165,7 +121,6 @@ class AttendanceExceptionsController extends ChangeNotifier
     _epoch++;
     _requests.invalidate();
     _corrections = const [];
-    _overtime = const [];
     _isLoading = false;
     _hasLoaded = false;
     _isSaving = false;

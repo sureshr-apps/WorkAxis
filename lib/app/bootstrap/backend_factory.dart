@@ -90,6 +90,9 @@ import 'package:workaxis/features/off_site_work/data/mock_off_site_work_reposito
 import 'package:workaxis/features/off_site_work/data/off_site_work_remote_data_source.dart';
 import 'package:workaxis/features/off_site_work/data/sql_connect_off_site_work_repository.dart';
 import 'package:workaxis/features/off_site_work/domain/repositories/off_site_work_repository.dart';
+import 'package:workaxis/features/overtime/data/mock_overtime_repository.dart';
+import 'package:workaxis/features/overtime/data/sql_connect_overtime_repository.dart';
+import 'package:workaxis/features/overtime/domain/repositories/overtime_repository.dart';
 import 'package:workaxis/features/settings/data/firestore_settings_repository.dart';
 import 'package:workaxis/features/settings/data/mock_settings_repository.dart';
 import 'package:workaxis/features/settings/domain/repositories/settings_repository.dart';
@@ -123,6 +126,7 @@ class BackendRepositories {
     required this.leavesRepository,
     required this.leavePolicyRepository,
     required this.offSiteWorkRepository,
+    required this.overtimeRepository,
     required this.reportsRepository,
     required this.payrollRepository,
     required this.employeeWorkforceRepository,
@@ -151,6 +155,7 @@ class BackendRepositories {
   final LeavesRepository leavesRepository;
   final LeavePolicyRepository leavePolicyRepository;
   final OffSiteWorkRepository offSiteWorkRepository;
+  final OvertimeRepository overtimeRepository;
   final ReportsRepository reportsRepository;
   final PayrollRepository payrollRepository;
   final EmployeeWorkforceRepository employeeWorkforceRepository;
@@ -293,6 +298,7 @@ class BackendFactory {
           attachments: attachmentStorage,
           locationProvider: resolvedLocationProvider,
         ),
+        overtimeRepository: SqlConnectOvertimeRepository(gateway: data),
         reportsRepository: SqlConnectReportsRepository(gateway: data),
         payrollRepository: SqlConnectPayrollRepository(gateway: data),
         employeeWorkforceRepository: workforceRepository,
@@ -406,6 +412,11 @@ class BackendFactory {
         attachments: attachmentStorage,
         locationProvider: offSiteLocationProvider,
         now: now,
+      ),
+      overtimeRepository: MockOvertimeRepository(
+        members: organizationMembersRepository,
+        now: now,
+        delay: delay ?? const Duration(milliseconds: 120),
       ),
       reportsRepository: delay == null
           ? MockReportsRepository()

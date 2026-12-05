@@ -33,7 +33,7 @@ class CheckoutCorrection {
   final DateTime workDate;
   final DateTime? checkInAt;
 
-  /// The session's scheduled hours, to estimate overtime before approving.
+  /// The session's scheduled hours.
   final double? scheduledHours;
 
   /// The late check-out recorded before the correction (null when missing).
@@ -47,5 +47,3 @@ class CheckoutCorrection {
 }
 
 enum CorrectionDecision { approve, reject }
-
-enum OvertimeDecision { approve, reject }

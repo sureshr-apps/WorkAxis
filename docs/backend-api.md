@@ -643,8 +643,9 @@ branch geofence. The rules:
   `attendance_entries/offsite_{assignmentId}` document: a closed session from
   the start to the finish event with `source: "off-site-work"`, on the shift
   date and schedule of the session the employee checked out of, so payroll
-  counts the hours and any beyond the schedule become potential overtime for a
-  manager to approve like other overtime. The document id comes from the
+  counts the hours; time inside an accepted overtime window counts as
+  overtime and other time beyond the schedule is shown as unpaid extra time
+  (see "Overtime requests"). The document id comes from the
   assignment, so a retry never duplicates it.
 - Attendance is in Firestore and the assignment in SQL, so the entry is
   written after the milestone commits. If that fails, the assignment keeps its
@@ -731,8 +732,8 @@ beyond it is unpaid (see Leave policy below). Days before the joining date or
 after the relieving date (from `users/{uid}`) still count when the monthly
 salary is divided, but earn nothing, so a mid-month joiner or leaver is paid
 only for their employed days. Daily hours above the schedule are reported as
-`overtimeHours` (potential overtime); only the part a manager approved
-(`approvedOvertimeHours`) is paid, separately at 1× the regular hourly rate,
+`overtimeHours` (time beyond the schedule); only the part inside accepted
+overtime windows (`approvedOvertimeHours`) is paid, separately at 1× the regular hourly rate,
 and only when overtime is enabled. A session still open counts until now
 (never past its expiry); a session closed as a missing check-out counts
 nothing until its correction is approved. The operation returns gross
@@ -783,17 +784,21 @@ Scheduled shift end, actual check-out and session expiry are separate.
   session only while it is within its limit; past it the day counts nothing
   until the correction is approved. (Entries closed by the earlier version
   carry `closedBy: "system"`.)
-- **Overtime.** At check-out the hours worked on that shift date beyond
-  `scheduledHours` (less breaks) are split across its sessions in check-in
-  order as `potentialOvertimeHours`, with `overtimeStatus: pending` when
-  positive. Attendance and overtime approval are independent.
+- **Overtime.** Overtime is agreed beforehand (see "Overtime requests"). At
+  check-out each closed session of the shift date gets `approvedOvertimeHours`,
+  the time it worked inside the employee's accepted windows (breaks excluded),
+  with `overtimeStatus: approved` and `overtimeRequestIds` when positive, else
+  `none`. `potentialOvertimeHours` is the hours worked beyond `scheduledHours`
+  (less breaks), split across the sessions in check-in order; the part not
+  covered by approved hours is extra time, shown to the employee and manager
+  and not paid. The values are derived, so recomputing (for example after a
+  corrected check-out) is idempotent.
 
 | Operation | Who may call | Key vars | Response |
 | --- | --- | --- | --- |
 | `RequestCheckoutCorrection` | Employee, or Branch Manager for their own attendance | `entryId`, `checkOutAt` (ISO), `reason` (1-500) | `{ correction: { id, status: "pending" } }` |
 | `CloseSessionWithCorrection` | Employee, or Branch Manager for their own attendance; only for the caller's open session past its limit | `checkOutAt` (ISO), `reason` (1-500) | `{ correction: { id, entryId, status: "pending" } }` |
-| `ReviewCheckoutCorrection` | Org Admin (own org); Branch Manager (active branch); never one's own attendance | `id`, `decision` (`approve`\|`reject`), `note?`, `overtimeDecision?` (`approve`\|`reject`, with approval only), `approvedOvertimeHours?` (default: all potential hours, capped at it); Branch Manager supplies `activeBranchId` | `{ correction: { id, status }, overtime: { potentialOvertimeHours, overtimeStatus, approvedOvertimeHours } \| null }` |
-| `ReviewOvertime` | Same as above | `entryId`, `decision`, `approvedHours?` (default: all potential hours; at most the potential, two decimals); Branch Manager supplies `activeBranchId` | `{ overtime: { entryId, overtimeStatus, approvedOvertimeHours } }` |
+| `ReviewCheckoutCorrection` | Org Admin (own org); Branch Manager (active branch); never one's own attendance | `id`, `decision` (`approve`\|`reject`), `note?`; Branch Manager supplies `activeBranchId` | `{ correction: { id, status }, overtime: { potentialOvertimeHours, overtimeStatus, approvedOvertimeHours } \| null }` |
 
 A correction may be requested for a `missing` or `late` check-out with no
 pending request. The time must be after check-in and the last break, not in
@@ -804,21 +809,52 @@ server) and the entry gets `correctionStatus: pending`. Approval sets the
 entry's `checkOutAt` to the requested time with `checkOutSource: correction`,
 keeps the original late check-out as `recordedCheckOutAt` and any
 `sessionClosure`, marks it `status: present`, `checkoutStatus: corrected`,
-`reviewStatus: verified`, and recomputes the shift date's overtime (an
-approval above the new potential is reduced to it). With `overtimeDecision`
-the session's overtime is decided in the same step, so the manager approves
-once; without it the overtime stays pending. Rejection only sets
-`correctionStatus: rejected`. Approving or rejecting overtime on a `late`
-check-out also marks its attendance review `verified`. Correction documents
-carry `scheduledHours` so the app can estimate overtime before approval.
+`reviewStatus: verified`, and recomputes the shift date's overtime against
+the accepted windows. Rejection only sets `correctionStatus: rejected`.
+Correction documents carry `scheduledHours`. The earlier post-hoc overtime
+review (`ReviewOvertime`, and an overtime decision with a correction) was
+removed; there is no pending or rejected overtime on attendance any more.
 
 Timing settings live in `organization_settings/{organizationId}`:
 `earlyCheckInMinutes` (0-480, default 120), `checkoutReminderMinutes` (0-240,
 default 30), `overtimeReviewMinutes` (0-720, default 240) and
 `maxSessionHours` (8-24, default 16). Missing or invalid values use the
-defaults. Overtime cannot yet be approved in advance to extend the review
-window, and early-arrival, threshold and statutory overtime rules are not
+defaults. Early-arrival, threshold and statutory overtime rules are not
 modelled.
+
+### Overtime requests
+
+Overtime is agreed before it is worked (`016_overtime_requests.sql`, table
+`overtime_request`; apply it before deploying the functions that use it). A
+manager or Org Admin asks an employee to work a window, or an employee asks
+for one, and the other side accepts or declines before the window starts. Only
+worked time inside an accepted window counts as paid overtime; there is no
+second review. Branch Managers' own overtime is not supported yet.
+
+| Operation | Who may call | Key vars | Response |
+| --- | --- | --- | --- |
+| `CreateOvertimeRequest` | Employee (for themselves, a branch they are assigned to); Org Admin; Branch Manager (active branch) for an active employee of that branch | `branchId`, `employeeMemberId` (managers only), `startAt`, `endAt` (ISO), `reason` (1-500), `requestId?`; Branch Manager supplies `activeBranchId` | `{ overtimeRequest }` |
+| `RespondToOvertimeRequest` | The side that did not ask: the employee for a manager's request; Org Admin or a Branch Manager of the branch (active branch) for an employee's | `id`, `decision` (`accept`\|`decline`), `note?` | `{ overtimeRequest }` |
+| `CancelOvertimeRequest` | The employee, or a manager of the branch, on a pending or accepted request | `id` | `{ overtimeRequest }` |
+| `ListOvertimeRequests` | Employee (own); Org Admin (organization, optional `branchId`); Branch Manager (`activeBranchId`) | `status?` (`pending`\|`accepted`\|`declined`\|`cancelled`\|`expired`), `limit`, `offset` | `{ overtimeRequests, total }` |
+
+A request has `startAt`, `endAt`, `reason`, `status`, `initiatedBy`
+(`employee`\|`manager`), `requestedBy*`, `respondedBy*`, `respondedAt`,
+`responseNote`, plus the branch and employee. Rules: the window must start in
+the future, last 15 minutes to 16 hours, and not overlap the employee's
+scheduled shift (the day before is checked too, for night shifts) or another
+pending or accepted request of theirs. A pending request can only be answered
+before `startAt`; one whose window has started reads as `expired` (derived
+when read, never stored). Accepted or pending requests can be cancelled until
+the window starts, by either side. Creation is idempotent with `requestId`.
+
+Attendance reads the employee's accepted windows when a session is closed
+(check-out, an approved correction, finished flagged off-site work) and writes
+`approvedOvertimeHours` and `overtimeRequestIds` as described above. Work
+outside a window is never paid, so leaving late without a window only adds
+extra (unpaid) time. Payroll still pays `approvedOvertimeHours`, limited to the
+hours worked beyond the schedule that day. Organization deletion includes the
+table; branch and member deletion blockers count overtime requests.
 
 ### Location tracking during a shift
 
@@ -946,8 +982,10 @@ and times only, never coordinates.
 | Session limit exceeded | The employee and the branch's managers and admins | Sweep |
 | Check-out correction requested (also when an over-limit session is closed) | Branch managers and Org Admins | `RequestCheckoutCorrection`, `CloseSessionWithCorrection` |
 | Correction approved or rejected | The employee | `ReviewCheckoutCorrection` |
-| Overtime waiting for approval | Branch managers and Org Admins | Check-out, and a correction approved without an overtime decision |
-| Overtime approved or rejected | The employee | `ReviewOvertime`, or the overtime decision made with a correction |
+| Overtime requested by a manager | The employee | `CreateOvertimeRequest` |
+| Overtime requested by an employee | Branch managers and Org Admins | `CreateOvertimeRequest` |
+| Overtime accepted or declined | Whoever asked | `RespondToOvertimeRequest` |
+| Overtime cancelled | The other side (the employee, or the branch's managers and admins) | `CancelOvertimeRequest` |
 | Outside the geofence, location off, fake location | Branch managers and Org Admins; a Branch Manager's own alert to Org Admins only | `ReportLocationAlert` |
 | Tracking interrupted | Same as above | `ReportTrackingHeartbeat` and the sweep |
 | Leave request submitted | Branch managers and Org Admins (a Branch Manager's own request: Org Admins only) | `SubmitLeaveRequest` |
@@ -960,8 +998,7 @@ and times only, never coordinates.
 The person who caused an event is never notified about it. A retried request
 (same `requestId`) that finds the first attempt's result does not notify again.
 The sweep keeps `checkoutReminderAt` and `reminderSent` on the session state
-(sessions open before this existed get no reminder). Overtime that comes from
-finished off-site work is not announced by push yet. The employee's on-phone
+(sessions open before this existed get no reminder). The employee's on-phone
 location warning stays a local notification: it must work with no server call.
 
 ### Leave policy and paid leave

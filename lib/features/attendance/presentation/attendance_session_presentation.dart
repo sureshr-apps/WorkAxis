@@ -5,6 +5,7 @@ import 'package:workaxis/features/attendance/domain/models/attendance_day_summar
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/presentation/attendance_time_format.dart';
 import 'package:workaxis/features/attendance/presentation/outside_time_label.dart';
+import 'package:workaxis/features/attendance/presentation/overtime_summary_label.dart';
 
 /// How a check-out state is shown: a text label (never colour alone), the
 /// chip styling, an icon and an optional explanation.
@@ -156,31 +157,26 @@ extension AttendanceSessionPresentation on AttendanceEntry {
     CorrectionStatus.approved || CorrectionStatus.none => null,
   };
 
-  /// e.g. `2h potential OT · Pending`, `1.5h OT approved`; null when none.
-  String? get overtimeLabel {
-    final potential = AttendanceTimeFormat.hours(potentialOvertimeHours);
-    return switch (overtimeStatus) {
-      OvertimeStatus.pending => '$potential potential OT · Pending',
-      OvertimeStatus.approved => _approvedOvertimeLabel,
-      OvertimeStatus.rejected => '$potential potential OT · Rejected',
-      OvertimeStatus.none =>
-        potentialOvertimeHours > 0 ? '$potential potential OT' : null,
-    };
-  }
+  /// Hours worked inside accepted overtime requests (paid).
+  double get paidOvertimeHours => overtimeStatus == OvertimeStatus.approved
+      ? approvedOvertimeHours ?? potentialOvertimeHours
+      : 0;
 
-  String get _approvedOvertimeLabel {
-    final approved = approvedOvertimeHours ?? potentialOvertimeHours;
-    final label = '${AttendanceTimeFormat.hours(approved)} OT approved';
-    return approved < potentialOvertimeHours
-        ? '$label of ${AttendanceTimeFormat.hours(potentialOvertimeHours)}'
-        : label;
-  }
+  /// Time beyond the schedule that no accepted request covers (not paid).
+  double get extraTimeHours => OvertimeSummaryLabel.extraHours(
+    beyondSchedule: potentialOvertimeHours,
+    approved: paidOvertimeHours,
+  );
 
-  StatusType get overtimeChipType => switch (overtimeStatus) {
-    OvertimeStatus.pending => StatusType.pending,
-    OvertimeStatus.approved => StatusType.active,
-    OvertimeStatus.rejected || OvertimeStatus.none => StatusType.neutral,
-  };
+  /// e.g. `1.5h OT approved`, `1.5h OT approved · 0.5h extra time (unpaid)`,
+  /// `0.5h extra time (unpaid)`; null when none.
+  String? get overtimeLabel => OvertimeSummaryLabel.format(
+    approved: paidOvertimeHours,
+    extra: extraTimeHours,
+  );
+
+  StatusType get overtimeChipType =>
+      paidOvertimeHours > 0 ? StatusType.active : StatusType.neutral;
 
   /// Time between check-in and check-out less completed breaks.
   Duration? get workedDuration {
@@ -245,41 +241,16 @@ extension AttendanceDaySummarySessionPresentation on AttendanceDaySummary {
   String? get shiftWindowLabel =>
       sessions.map((s) => s.shiftWindowLabel).nonNulls.firstOrNull;
 
-  /// Pending overtime first (it needs action), then approved, then rejected.
-  String? get overtimeLabel {
-    double pending = 0;
-    double approved = 0;
-    var rejected = false;
-    for (final s in sessions) {
-      switch (s.overtimeStatus) {
-        case OvertimeStatus.pending:
-          pending += s.potentialOvertimeHours;
-        case OvertimeStatus.approved:
-          approved += s.approvedOvertimeHours ?? s.potentialOvertimeHours;
-        case OvertimeStatus.rejected:
-          rejected = true;
-        case OvertimeStatus.none:
-          break;
-      }
-    }
-    if (pending > 0) {
-      return '${AttendanceTimeFormat.hours(pending)} potential OT · Pending';
-    }
-    if (approved > 0) {
-      return '${AttendanceTimeFormat.hours(approved)} OT approved';
-    }
-    return rejected ? 'Overtime rejected' : null;
-  }
+  /// The day's paid overtime and unpaid extra time across its sessions.
+  String? get overtimeLabel => OvertimeSummaryLabel.format(
+    approved: sessions.fold(0.0, (sum, s) => sum + s.paidOvertimeHours),
+    extra: sessions.fold(0.0, (sum, s) => sum + s.extraTimeHours),
+  );
 
-  StatusType get overtimeChipType {
-    if (sessions.any((s) => s.overtimeStatus == OvertimeStatus.pending)) {
-      return StatusType.pending;
-    }
-    if (sessions.any((s) => s.overtimeStatus == OvertimeStatus.approved)) {
-      return StatusType.active;
-    }
-    return StatusType.neutral;
-  }
+  StatusType get overtimeChipType =>
+      sessions.any((s) => s.paidOvertimeHours > 0)
+      ? StatusType.active
+      : StatusType.neutral;
 
   static int _severity(CheckoutStatus status) => switch (status) {
     CheckoutStatus.missing => 5,

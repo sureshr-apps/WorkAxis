@@ -9,7 +9,7 @@ import 'package:workaxis/features/attendance/domain/services/checkout_stage.dart
 
 /// In-memory [AttendanceExceptionsRepository] for demo mode and tests:
 /// a night shift with a missing check-out, a pending correction and a
-/// session with overtime waiting for approval.
+/// session with extra time that no overtime request covers.
 class MockAttendanceExceptionsRepository
     implements AttendanceExceptionsRepository {
   MockAttendanceExceptionsRepository({
@@ -175,8 +175,6 @@ class MockAttendanceExceptionsRepository
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
-    OvertimeDecision? overtimeDecision,
-    double? approvedOvertimeHours,
   }) async {
     final pending = await getPendingCorrections(
       access: access,
@@ -213,24 +211,8 @@ class MockAttendanceExceptionsRepository
         else
           c,
     ];
-    // Like the server, overtime is decided only with an approval; null
-    // leaves it as it was (pending, decided later). The mock's potential is
-    // the entry's, else the correction's estimate; approved hours are capped.
-    final overtime = approve ? overtimeDecision : null;
-    double cappedHours(AttendanceEntry e) {
-      var potential = e.potentialOvertimeHours;
-      final checkIn = correction.checkInAt;
-      final scheduled = correction.scheduledHours;
-      if (potential <= 0 && checkIn != null && scheduled != null) {
-        final worked =
-            correction.requestedCheckOutAt.difference(checkIn).inMinutes / 60;
-        final estimate = ((worked - scheduled) * 100).round() / 100;
-        potential = estimate > 0 ? estimate : 0.0;
-      }
-      final hours = approvedOvertimeHours ?? potential;
-      return hours < potential ? hours : potential;
-    }
-
+    // Like the server, an approval makes the requested time the check-out.
+    // Overtime is not decided here; it comes from accepted overtime requests.
     _entries = [
       for (final e in _entries)
         if (e.id == correction.entryId && !approve)
@@ -241,73 +223,6 @@ class MockAttendanceExceptionsRepository
             status: AttendanceStatus.present,
             checkoutStatus: CheckoutStatus.corrected,
             reviewStatus: AttendanceReviewStatus.verified,
-            overtimeStatus: switch (overtime) {
-              OvertimeDecision.approve => OvertimeStatus.approved,
-              OvertimeDecision.reject => OvertimeStatus.rejected,
-              null => null,
-            },
-            approvedOvertimeHours: overtime == OvertimeDecision.approve
-                ? cappedHours(e)
-                : null,
-          )
-        else
-          e,
-    ];
-  }
-
-  @override
-  Future<List<AttendanceEntry>> getPendingOvertime({
-    required UserAccessContext access,
-    String? activeBranchId,
-  }) async {
-    final scope = AttendanceExceptionsScope.reviewer(access, activeBranchId);
-    return List.unmodifiable(
-      _entries.where(
-        (e) =>
-            e.hasPendingOvertime &&
-            e.organizationId == scope.organizationId &&
-            (scope.branchId == null || e.branchId == scope.branchId) &&
-            e.employeeId != access.user.id,
-      ),
-    );
-  }
-
-  @override
-  Future<void> reviewOvertime({
-    required UserAccessContext access,
-    required String entryId,
-    required OvertimeDecision decision,
-    double? approvedHours,
-    String? activeBranchId,
-  }) async {
-    final pending = await getPendingOvertime(
-      access: access,
-      activeBranchId: activeBranchId,
-    );
-    final entry = pending.where((e) => e.id == entryId).firstOrNull;
-    if (entry == null) {
-      throw const NotFoundException('Attendance record not found.');
-    }
-    final hours = approvedHours ?? entry.potentialOvertimeHours;
-    if (decision == OvertimeDecision.approve &&
-        (hours <= 0 || hours > entry.potentialOvertimeHours)) {
-      throw DatabaseException(
-        'Invalid overtime hours.',
-        userMessage:
-            'Approved overtime must be more than 0 and at most '
-            '${entry.potentialOvertimeHours} hours.',
-      );
-    }
-    _entries = [
-      for (final e in _entries)
-        if (e.id == entryId)
-          e.copyWith(
-            overtimeStatus: decision == OvertimeDecision.approve
-                ? OvertimeStatus.approved
-                : OvertimeStatus.rejected,
-            approvedOvertimeHours: decision == OvertimeDecision.approve
-                ? hours
-                : null,
           )
         else
           e,
@@ -348,8 +263,8 @@ class MockAttendanceExceptionsRepository
         scheduledStartAt: at(0, 9),
         scheduledEndAt: at(0, 17),
         scheduledHours: 8,
+        // Worked 2h past the schedule with no accepted overtime request.
         potentialOvertimeHours: 2,
-        overtimeStatus: OvertimeStatus.pending,
       ),
     ];
   }

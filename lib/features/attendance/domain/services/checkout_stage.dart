@@ -50,10 +50,6 @@ extension CheckoutStageOf on AttendanceEntry {
       (checkoutStatus == CheckoutStatus.missing ||
           checkoutStatus == CheckoutStatus.late) &&
       correctionStatus != CorrectionStatus.pending;
-
-  /// Whether a manager has overtime to decide on this session.
-  bool get hasPendingOvertime =>
-      overtimeStatus == OvertimeStatus.pending && potentialOvertimeHours > 0;
 }
 
 bool _reached(DateTime? at, DateTime now) => at != null && !now.isBefore(at);

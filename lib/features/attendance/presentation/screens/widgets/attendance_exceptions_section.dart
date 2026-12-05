@@ -4,20 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
-import 'package:workaxis/core/constants/app_breakpoints.dart';
 import 'package:workaxis/core/widgets/error_state.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
-import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/domain/models/checkout_correction.dart';
 import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
 import 'package:workaxis/features/attendance/presentation/controllers/attendance_exceptions_controller.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/correction_review_tile.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/exception_review_dialogs.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/exception_review_list.dart';
-import 'package:workaxis/features/attendance/presentation/screens/widgets/overtime_review_tile.dart';
 import 'package:workaxis/shared/widgets/dashboard_surface_card.dart';
 
-/// Pending check-out corrections and overtime for Org Admins (organization)
+/// Pending check-out corrections for Org Admins (organization)
 /// and Branch Managers ([activeBranchId]). Owns its controller; a change of
 /// branch clears the lists and reloads them for the new branch.
 class AttendanceExceptionsSection extends StatefulWidget {
@@ -81,63 +78,27 @@ class _AttendanceExceptionsSectionState
     CheckoutCorrection correction,
     CorrectionDecision decision,
   ) async {
-    OvertimeDecision? overtimeDecision;
     final confirmed = await confirmCorrectionDecision(
       context,
       correction: correction,
       decision: decision,
-      onConfirm: (input) {
-        overtimeDecision = input.overtimeDecision;
+      onConfirm: (note) {
         _controller.clearActionError();
         return _controller.reviewCorrection(
           access: widget.access,
           correctionId: correction.id,
           decision: decision,
-          note: input.note,
+          note: note,
           activeBranchId: widget.activeBranchId,
-          overtimeDecision: input.overtimeDecision,
-          approvedOvertimeHours: input.approvedOvertimeHours,
         );
       },
       failureMessage: () => _controller.actionErrorMessage,
     );
     if (!confirmed) return;
-    _afterDecision(switch ((decision, overtimeDecision)) {
-      (CorrectionDecision.reject, _) => 'Check-out correction rejected.',
-      (CorrectionDecision.approve, OvertimeDecision.approve) =>
-        'Check-out correction and overtime approved.',
-      (CorrectionDecision.approve, OvertimeDecision.reject) =>
-        'Check-out correction approved; overtime rejected.',
-      (CorrectionDecision.approve, null) => 'Check-out correction approved.',
+    _afterDecision(switch (decision) {
+      CorrectionDecision.reject => 'Check-out correction rejected.',
+      CorrectionDecision.approve => 'Check-out correction approved.',
     });
-  }
-
-  Future<void> _decideOvertime(
-    AttendanceEntry entry,
-    OvertimeDecision decision,
-  ) async {
-    final confirmed = await confirmOvertimeDecision(
-      context,
-      entry: entry,
-      decision: decision,
-      onConfirm: (hours) {
-        _controller.clearActionError();
-        return _controller.reviewOvertime(
-          access: widget.access,
-          entryId: entry.id,
-          decision: decision,
-          approvedHours: hours,
-          activeBranchId: widget.activeBranchId,
-        );
-      },
-      failureMessage: () => _controller.actionErrorMessage,
-    );
-    if (!confirmed) return;
-    _afterDecision(
-      decision == OvertimeDecision.approve
-          ? 'Overtime approved.'
-          : 'Overtime rejected.',
-    );
   }
 
   void _afterDecision(String message) {
@@ -184,8 +145,8 @@ class _AttendanceExceptionsSectionState
               ),
               Text(
                 _controller.hasLoaded
-                    ? '$count pending · check-out corrections and overtime'
-                    : 'Check-out corrections and overtime awaiting a decision',
+                    ? '$count pending check-out corrections'
+                    : 'Check-out corrections awaiting a decision',
                 style: AppTypography.bodySmall,
               ),
             ],
@@ -212,7 +173,7 @@ class _AttendanceExceptionsSectionState
     final busy = _controller.isSaving || _controller.isLoading;
     // Not awaited: the dialog shows the request's progress, so the tile
     // button must not spin behind it.
-    final corrections = ExceptionReviewList(
+    return ExceptionReviewList(
       title: 'Check-out corrections',
       emptyMessage: 'No check-out corrections waiting.',
       children: [
@@ -232,45 +193,6 @@ class _AttendanceExceptionsSectionState
                   ),
           ),
       ],
-    );
-    final overtime = ExceptionReviewList(
-      title: 'Overtime approvals',
-      emptyMessage: 'No overtime waiting for approval.',
-      children: [
-        for (final e in _controller.overtime)
-          OvertimeReviewTile(
-            key: ValueKey('overtime-${e.id}'),
-            entry: e,
-            onApprove: busy
-                ? null
-                : () => unawaited(_decideOvertime(e, OvertimeDecision.approve)),
-            onReject: busy
-                ? null
-                : () => unawaited(_decideOvertime(e, OvertimeDecision.reject)),
-          ),
-      ],
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < AppBreakpoints.wideContent) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              corrections,
-              const SizedBox(height: AppSpacing.lg),
-              overtime,
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: corrections),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(child: overtime),
-          ],
-        );
-      },
     );
   }
 }

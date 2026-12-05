@@ -8,16 +8,16 @@ import {
   SESSION_STATE,
   entryBreaks,
   recomputeDayOvertime,
-  type OvertimeDecisionInput,
   type SessionOvertime,
 } from "../../attendance/attendanceStore";
-import { approvedOvertimeHours, validateRequestedCheckOut } from "../../attendance/corrections";
+import { validateRequestedCheckOut } from "../../attendance/corrections";
+import { loadWindowsForWorkDate } from "../../attendance/overtimeWindows";
 import { denied, invalid, notFound, precondition } from "../../errors";
 import { optString, reqEnum, reqString } from "../../util/input";
 import { requireBranchManagerContext, requireRole } from "../authz";
 import type { OperationRegistry } from "../operation";
 import { selectOne } from "../sql";
-import { optEnum, optNum, reqId } from "../vars";
+import { reqId } from "../vars";
 import * as msg from "../../notifications/messages";
 import { pushTo } from "../../notifications/notify";
 import { managersOf, recipientFor } from "../../notifications/recipients";
@@ -27,9 +27,10 @@ const NOT_FOUND = "Attendance record not found.";
 
 /**
  * Attendance exceptions that need a person: an employee's request to correct
- * a missing or late check-out, and the manager's approval of overtime.
- * Attendance lives in Firestore; each decision updates the attendance entry
- * and its request in one Firestore transaction.
+ * a missing or late check-out. (Overtime is agreed beforehand, through overtime
+ * requests, so it needs no review here.) Attendance lives in Firestore; each
+ * decision updates the attendance entry and its request in one Firestore
+ * transaction.
  */
 export const attendanceReviewOps: OperationRegistry = {
   /** Employee (or Branch Manager for their own attendance) asks to correct a check-out. */
@@ -185,15 +186,16 @@ export const attendanceReviewOps: OperationRegistry = {
     const id = reqId(vars, "id");
     const decision = reqEnum(vars, "decision", DECISIONS);
     const note = optString(vars, "note", 1, 500)?.trim() || null;
-    // Approving a correction may decide its overtime too (one approval).
-    const overtimeDecision = optEnum(vars, "overtimeDecision", DECISIONS);
-    const overtimeHours = optNum(vars, "approvedOvertimeHours", 0, 24);
-    if (overtimeHours !== undefined && overtimeDecision !== "approve") {
-      throw invalid("approvedOvertimeHours needs overtimeDecision approve.");
-    }
     const firestore = getFirestore();
     const correctionRef = firestore.collection(CORRECTIONS).doc(id);
     const reviewer = await reviewerName(db, actor);
+    // The corrected check-out changes the session's overtime, which is measured
+    // against the accepted windows (read here: they live in SQL).
+    const stored = (await correctionRef.get()).data();
+    if (!stored) throw notFound("Correction request not found.");
+    const windows = await loadWindowsForWorkDate(
+      db, String(stored.organizationId), String(stored.employeeId), String(stored.workDateString),
+    );
     let result: DocumentData = {};
     let overtime: SessionOvertime | null = null;
     let subject = { employeeUid: "", organizationId: "", branchId: "", name: null as string | null };
@@ -222,20 +224,12 @@ export const attendanceReviewOps: OperationRegistry = {
         const checkOutAt = (data.requestedCheckOutAt as Timestamp).toDate();
         // The corrected time is stored as a correction, beside the original
         // record: the administrative closure (if any) stays on the entry.
-        const overtimeInput: OvertimeDecisionInput | undefined = overtimeDecision
-          ? { decision: overtimeDecision, hours: overtimeHours }
-          : undefined;
         overtime = await recomputeDayOvertime(
           firestore, tx, data.employeeId, data.organizationId, data.workDateString,
+          windows,
           {
             id: entryRef.id,
             checkOutAt,
-            overtime: overtimeInput,
-            reviewer: {
-              overtimeReviewedById: actor.uid,
-              overtimeReviewedBy: reviewer,
-              overtimeReviewedAt: FieldValue.serverTimestamp(),
-            },
             extra: {
               checkOutAt: data.requestedCheckOutAt,
               checkOutSource: "correction",
@@ -255,73 +249,9 @@ export const attendanceReviewOps: OperationRegistry = {
       tx.update(correctionRef, { status: decision === "approve" ? "approved" : "rejected", ...review });
       result = { id, status: decision === "approve" ? "approved" : "rejected" };
     });
-    const decided = overtime as SessionOvertime | null;
     await pushTo({ db, notifier }, () => recipientFor(db, subject.employeeUid),
       msg.correctionDecided(decision === "approve"));
-    if (decision === "approve" && decided) {
-      if (decided.overtimeStatus === "pending") {
-        await pushTo({ db, notifier },
-          () => managersOf(db, subject.organizationId, subject.branchId, { excludeUid: actor.uid }),
-          msg.overtimePending(subject.name, decided.potentialOvertimeHours));
-      } else if (decided.overtimeStatus === "approved" || decided.overtimeStatus === "rejected") {
-        await pushTo({ db, notifier }, () => recipientFor(db, subject.employeeUid),
-          msg.overtimeDecided(decided.overtimeStatus === "approved", decided.approvedOvertimeHours ?? undefined));
-      }
-    }
-    return { correction: result, overtime };
-  },
-
-  /** Org Admin, or Branch Manager of the active branch, approves or rejects overtime. */
-  ReviewOvertime: async ({ db, actor, notifier }, vars) => {
-    requireRole(actor, ["orgAdmin", "branchManager"]);
-    const entryId = reqId(vars, "entryId");
-    const decision = reqEnum(vars, "decision", DECISIONS);
-    const requestedHours = optNum(vars, "approvedHours", 0, 24);
-    const firestore = getFirestore();
-    const entryRef = firestore.collection(ENTRIES).doc(entryId);
-    const reviewer = await reviewerName(db, actor);
-    let result: DocumentData = {};
-    let employeeUid = "";
-    await firestore.runTransaction(async (tx) => {
-      const entry = await tx.get(entryRef);
-      const data = entry.data();
-      if (!entry.exists || !data) throw notFound(NOT_FOUND);
-      assertReviewScope(actor, vars, data);
-      employeeUid = String(data.employeeId);
-      if (!data.checkOutAt) throw precondition("Overtime can be reviewed after check-out.");
-      const potential = Number(data.potentialOvertimeHours ?? 0);
-      const review: DocumentData = {
-        overtimeReviewedById: actor.uid,
-        overtimeReviewedBy: reviewer,
-        overtimeReviewedAt: FieldValue.serverTimestamp(),
-      };
-      // The overtime decision covers a late check-out's attendance review,
-      // so the manager is not asked twice about the same session.
-      if (data.reviewStatus === "needsReview" && data.checkoutStatus === "late") {
-        Object.assign(review, {
-          reviewStatus: "verified",
-          reviewedById: actor.uid,
-          reviewedBy: reviewer,
-          reviewedAt: FieldValue.serverTimestamp(),
-        });
-      }
-      if (decision === "approve") {
-        const hours = approvedOvertimeHours(potential, requestedHours);
-        tx.update(entryRef, { overtimeStatus: "approved", approvedOvertimeHours: hours, ...review });
-        result = { entryId, overtimeStatus: "approved", approvedOvertimeHours: hours };
-      } else {
-        if (!(potential > 0)) throw precondition("This attendance has no overtime to review.");
-        tx.update(entryRef, {
-          overtimeStatus: "rejected",
-          approvedOvertimeHours: FieldValue.delete(),
-          ...review,
-        });
-        result = { entryId, overtimeStatus: "rejected", approvedOvertimeHours: 0 };
-      }
-    });
-    await pushTo({ db, notifier }, () => recipientFor(db, employeeUid),
-      msg.overtimeDecided(decision === "approve", Number(result.approvedOvertimeHours ?? 0) || undefined));
-    return { overtime: result };
+    return { correction: result, overtime: overtime as SessionOvertime | null };
   },
 };
 

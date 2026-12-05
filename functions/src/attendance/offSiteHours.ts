@@ -5,6 +5,7 @@ import { conflict, precondition } from "../errors";
 import { select, selectOne } from "../data/sql";
 import { workDateStart, workDateString } from "../time/workDate";
 import { ENTRIES, SESSION_STATE, recomputeDayOvertime } from "./attendanceStore";
+import { loadWindowsForWorkDate } from "./overtimeWindows";
 import { addDays } from "./shiftWindow";
 
 /** `source` of attendance entries created from finished off-site work. */
@@ -145,8 +146,9 @@ interface PendingHours {
  * Adds the working hours of a finished flagged assignment to attendance, once
  * (the entry id is derived from the assignment, so a retry never doubles it).
  * Does nothing for an unflagged or unfinished assignment. The entry joins its
- * shift date's overtime calculation, so hours beyond the schedule become
- * potential overtime for a manager to approve. Returns the entry id.
+ * shift date's overtime calculation, so time inside an accepted overtime
+ * window counts as overtime and other time beyond the schedule is shown as
+ * extra time. Returns the entry id.
  */
 export async function recordOffSiteHours(
   db: SqlExecutor,
@@ -186,6 +188,12 @@ export async function recordOffSiteHours(
     finishedAt: new Date(row.finishedAt),
     source: sourceSnap?.exists ? sourceSnap.data() ?? null : null,
   });
+  const windows = await loadWindowsForWorkDate(
+    db,
+    row.organizationId,
+    row.employeeUid,
+    entry.data.workDateString as string,
+  );
   await firestore.runTransaction(async (tx) => {
     const ref = firestore.collection(ENTRIES).doc(entry.id);
     if ((await tx.get(ref)).exists) return;
@@ -195,6 +203,7 @@ export async function recordOffSiteHours(
       row.employeeUid,
       row.organizationId,
       entry.data.workDateString as string,
+      windows,
       {
         id: entry.id,
         checkOutAt: new Date(row.finishedAt!),

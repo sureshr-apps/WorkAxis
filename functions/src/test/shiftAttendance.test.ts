@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { approvedOvertimeHours, validateRequestedCheckOut, type CorrectableEntry } from "../attendance/corrections";
+import { validateRequestedCheckOut, type CorrectableEntry } from "../attendance/corrections";
 import { potentialOvertimeBySession, workedHours } from "../attendance/overtime";
 import { attendanceTiming, sessionDeadlines, DEFAULT_ATTENDANCE_TIMING } from "../attendance/sessionPolicy";
 import { parseShiftHours, resolveShift, shiftOn, type ScheduleSpan } from "../attendance/shiftWindow";
@@ -117,14 +117,6 @@ describe("overtime", () => {
     ], 8);
     // 6 hours then 4 more: the second session carries the 2 hours over 8.
     assert.deepEqual(Object.fromEntries(split), { a: 0, b: 2 });
-  });
-
-  it("approves up to the potential hours with at most two decimals", () => {
-    assert.equal(approvedOvertimeHours(2, undefined), 2);
-    assert.equal(approvedOvertimeHours(2, 1.25), 1.25);
-    assert.throws(() => approvedOvertimeHours(2, 2.5), code("invalid-argument"));
-    assert.throws(() => approvedOvertimeHours(2, 1.255), code("invalid-argument"));
-    assert.throws(() => approvedOvertimeHours(0, 1), code("failed-precondition"));
   });
 });
 

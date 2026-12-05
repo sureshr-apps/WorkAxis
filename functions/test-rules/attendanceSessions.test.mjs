@@ -106,72 +106,88 @@ describe("attendance session sweep", () => {
 });
 
 describe("day overtime recompute", () => {
-  it("applies the manager's overtime decision made with a correction", async () => {
-    const seed = () => firestore.doc("attendance_entries/long").set({
-      organizationId: "o1", employeeId: "emp", workDateString: "2026-11-23",
-      checkInAt: stamp("2026-11-23T06:00:00"),
-      breaks: [], scheduledHours: 8, overtimeStatus: "none", potentialOvertimeHours: 0,
-    });
-    const correct = (overtime) => firestore.runTransaction((tx) =>
-      recomputeDayOvertime(firestore, tx, "emp", "o1", "2026-11-23", {
-        id: "long",
-        checkOutAt: ist("2026-11-23T18:00:00"),
-        extra: { checkOutAt: stamp("2026-11-23T18:00:00") },
-        overtime,
-        reviewer: { overtimeReviewedById: "mgr" },
-      }));
+  const window = (id, from, to) => ({ id, startAt: ist(from), endAt: ist(to) });
+  const longDay = () => firestore.doc("attendance_entries/long").set({
+    organizationId: "o1", employeeId: "emp", workDateString: "2026-11-23",
+    checkInAt: stamp("2026-11-23T06:00:00"),
+    breaks: [], scheduledHours: 8, overtimeStatus: "none", potentialOvertimeHours: 0,
+  });
+  const close = (windows, at = "2026-11-23T20:00:00") => firestore.runTransaction((tx) =>
+    recomputeDayOvertime(firestore, tx, "emp", "o1", "2026-11-23", windows, {
+      id: "long",
+      checkOutAt: ist(at),
+      extra: { checkOutAt: stamp(at), open: false },
+    }));
 
-    await seed();
-    // 6 AM to 6 PM: 12 hours worked, 4 beyond the schedule; ask for 6, get 4.
-    const approved = await correct({ decision: "approve", hours: 6 });
-    assert.deepEqual(approved, { potentialOvertimeHours: 4, overtimeStatus: "approved", approvedOvertimeHours: 4 });
+  it("counts only the time worked inside an accepted window as overtime", async () => {
+    await longDay();
+    // 6 AM to 8 PM: 14 hours worked, 6 beyond the 8 scheduled. The window 6-9 PM
+    // holds 2 hours of it; the other 4 hours are extra time and unpaid.
+    const result = await close([window("w1", "2026-11-23T18:00:00", "2026-11-23T21:00:00")]);
+    assert.deepEqual(result, { potentialOvertimeHours: 6, overtimeStatus: "approved", approvedOvertimeHours: 2 });
     const entry = (await firestore.doc("attendance_entries/long").get()).data();
     assert.equal(entry.overtimeStatus, "approved");
-    assert.equal(entry.approvedOvertimeHours, 4);
-    assert.equal(entry.overtimeReviewedById, "mgr");
-
-    await seed();
-    const rejected = await correct({ decision: "reject" });
-    assert.equal(rejected.overtimeStatus, "rejected");
-
-    await seed();
-    const undecided = await correct(undefined);
-    assert.equal(undecided.overtimeStatus, "pending");
+    assert.equal(entry.approvedOvertimeHours, 2);
+    assert.equal(entry.potentialOvertimeHours, 6);
+    assert.deepEqual(entry.overtimeRequestIds, ["w1"]);
+    assert.equal(entry.open, false);
   });
 
-  it("credits overtime to the session that crosses the schedule and caps approvals", async () => {
-    // Shift date 23 Nov, 8 scheduled hours: 9 AM-3 PM, then 4 PM-7 PM (being checked out).
+  it("pays nothing without an accepted window", async () => {
+    await longDay();
+    const result = await close([]);
+    assert.deepEqual(result, { potentialOvertimeHours: 6, overtimeStatus: "none", approvedOvertimeHours: null });
+    const entry = (await firestore.doc("attendance_entries/long").get()).data();
+    assert.equal(entry.approvedOvertimeHours, undefined);
+    assert.equal(entry.overtimeRequestIds, undefined);
+  });
+
+  it("recomputing is idempotent and follows a corrected check-out", async () => {
+    await longDay();
+    const windows = [window("w1", "2026-11-23T18:00:00", "2026-11-23T21:00:00")];
+    await close(windows);
+    await close(windows);
+    assert.equal((await firestore.doc("attendance_entries/long").get()).get("approvedOvertimeHours"), 2);
+    // Corrected to 6:30 PM: only half an hour of the window was worked.
+    const result = await close(windows, "2026-11-23T18:30:00");
+    assert.equal(result.approvedOvertimeHours, 0.5);
+  });
+
+  it("measures each session against the windows, leaving breaks out", async () => {
     await firestore.doc("attendance_entries/first").set({
       organizationId: "o1", employeeId: "emp", workDateString: "2026-11-23",
-      checkInAt: stamp("2026-11-23T09:00:00"), checkOutAt: stamp("2026-11-23T15:00:00"),
-      breaks: [], scheduledHours: 8, overtimeStatus: "none", potentialOvertimeHours: 0,
+      checkInAt: stamp("2026-11-23T09:00:00"), checkOutAt: stamp("2026-11-23T19:00:00"),
+      breaks: [{ startAt: stamp("2026-11-23T18:00:00"), endAt: stamp("2026-11-23T18:30:00") }],
+      scheduledHours: 8, overtimeStatus: "none", potentialOvertimeHours: 0,
     });
     await firestore.doc("attendance_entries/second").set({
       organizationId: "o1", employeeId: "emp", workDateString: "2026-11-23",
-      checkInAt: stamp("2026-11-23T16:00:00"),
+      checkInAt: stamp("2026-11-23T19:30:00"),
       breaks: [], scheduledHours: 8, overtimeStatus: "none", potentialOvertimeHours: 0,
     });
-    await firestore.runTransaction((tx) => recomputeDayOvertime(firestore, tx, "emp", "o1", "2026-11-23", {
-      id: "second",
-      checkOutAt: ist("2026-11-23T19:00:00"),
-      extra: { checkOutAt: stamp("2026-11-23T19:00:00"), open: false },
-    }));
-    const second = (await firestore.doc("attendance_entries/second").get()).data();
-    assert.equal(second.potentialOvertimeHours, 1);
-    assert.equal(second.overtimeStatus, "pending");
-    assert.equal(second.open, false);
-    assert.equal((await firestore.doc("attendance_entries/first").get()).get("potentialOvertimeHours"), 0);
+    await firestore.runTransaction((tx) => recomputeDayOvertime(
+      firestore, tx, "emp", "o1", "2026-11-23",
+      [window("w1", "2026-11-23T17:00:00", "2026-11-23T21:00:00")],
+      { id: "second", checkOutAt: ist("2026-11-23T20:30:00"), extra: { checkOutAt: stamp("2026-11-23T20:30:00"), open: false } },
+    ));
+    // First session: 5-7 PM less the half-hour break = 1.5 h; second: 7:30-8:30 PM = 1 h.
+    assert.equal((await firestore.doc("attendance_entries/first").get()).get("approvedOvertimeHours"), 1.5);
+    assert.equal((await firestore.doc("attendance_entries/second").get()).get("approvedOvertimeHours"), 1);
+  });
 
-    // An approval of 1 hour, then a correction shortening the first session to
-    // 2 PM: overtime drops to 0, so the approval is withdrawn.
-    await firestore.doc("attendance_entries/second").update({ overtimeStatus: "approved", approvedOvertimeHours: 1 });
-    await firestore.runTransaction((tx) => recomputeDayOvertime(firestore, tx, "emp", "o1", "2026-11-23", {
-      id: "first",
-      checkOutAt: ist("2026-11-23T14:00:00"),
-      extra: { checkOutAt: stamp("2026-11-23T14:00:00") },
-    }));
-    const after = (await firestore.doc("attendance_entries/second").get()).data();
-    assert.equal(after.potentialOvertimeHours, 0);
+  it("withdraws overtime when a corrected check-out leaves the window", async () => {
+    await firestore.doc("attendance_entries/first").set({
+      organizationId: "o1", employeeId: "emp", workDateString: "2026-11-23",
+      checkInAt: stamp("2026-11-23T16:00:00"), checkOutAt: stamp("2026-11-23T19:00:00"),
+      breaks: [], scheduledHours: 8, overtimeStatus: "approved", approvedOvertimeHours: 1,
+      potentialOvertimeHours: 0,
+    });
+    await firestore.runTransaction((tx) => recomputeDayOvertime(
+      firestore, tx, "emp", "o1", "2026-11-23",
+      [window("w1", "2026-11-23T18:00:00", "2026-11-23T19:00:00")],
+      { id: "first", checkOutAt: ist("2026-11-23T17:00:00"), extra: { checkOutAt: stamp("2026-11-23T17:00:00") } },
+    ));
+    const after = (await firestore.doc("attendance_entries/first").get()).data();
     assert.equal(after.overtimeStatus, "none");
     assert.equal(after.approvedOvertimeHours, undefined);
   });

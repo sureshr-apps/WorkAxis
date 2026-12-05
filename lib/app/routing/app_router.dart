@@ -50,6 +50,7 @@ import 'package:workaxis/features/returns/presentation/screens/returns_operation
 import 'package:workaxis/features/leaves/presentation/screens/leaves_screen.dart';
 import 'package:workaxis/features/off_site_work/presentation/screens/off_site_work_details_screen.dart';
 import 'package:workaxis/features/off_site_work/presentation/screens/off_site_work_screen.dart';
+import 'package:workaxis/features/overtime/presentation/screens/overtime_screen.dart';
 import 'package:workaxis/features/settings/presentation/screens/organization_settings_screen.dart';
 import 'package:workaxis/features/settings/presentation/screens/platform_settings_screen.dart';
 
@@ -368,6 +369,10 @@ GoRouter createAppRouter({
             ],
           ),
           GoRoute(
+            path: AppRoutes.orgAdminOvertime,
+            builder: (context, state) => const OvertimeScreen(),
+          ),
+          GoRoute(
             path: AppRoutes.orgAdminSettings,
             builder: (context, state) => const OrganizationSettingsScreen(),
           ),
@@ -504,6 +509,10 @@ GoRouter createAppRouter({
               ),
             ],
           ),
+          GoRoute(
+            path: AppRoutes.branchManagerOvertime,
+            builder: (context, state) => const OvertimeScreen(),
+          ),
         ],
       ),
 
@@ -555,6 +564,10 @@ GoRouter createAppRouter({
                 ),
               ),
             ],
+          ),
+          GoRoute(
+            path: AppRoutes.employeeOvertime,
+            builder: (context, state) => const OvertimeScreen(),
           ),
           GoRoute(
             path: AppRoutes.employeeReturns,

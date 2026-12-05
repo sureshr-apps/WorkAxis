@@ -13,7 +13,8 @@ export type PushArea =
   | "attendance"
   | "leaves"
   | "returns"
-  | "offSiteWork";
+  | "offSiteWork"
+  | "overtime";
 
 export interface PushMessage {
   /** Machine-readable kind, sent as `data.type`. */
@@ -42,6 +43,10 @@ export function routeFor(area: PushArea, role: PushRole, id?: string): string {
       return role === "orgAdmin"
         ? "/organization/returns"
         : role === "branchManager" ? "/branch-manager/returns" : "/employee/returns";
+    case "overtime":
+      return role === "orgAdmin"
+        ? "/organization/overtime"
+        : role === "branchManager" ? "/branch-manager/overtime" : "/employee/overtime";
     case "offSiteWork": {
       const base = role === "orgAdmin"
         ? "/organization/off-site-work"
@@ -106,22 +111,56 @@ export const correctionDecided = (approved: boolean): PushMessage => ({
     : "Your manager did not approve your check-out time.",
 });
 
-export const overtimePending = (name?: string | null, hours?: number): PushMessage => ({
-  type: "overtimePending",
-  area: "attendance",
-  title: "Overtime waiting for approval",
-  body: hours && hours > 0
-    ? `${who(name)} has ${formatHours(hours)} of overtime to review.`
-    : `${who(name)} has overtime to review.`,
+// ------------------------------------------------------------------ overtime
+
+const IST = "Asia/Kolkata";
+
+/** "Sat 6 Dec, 6:00 pm to 8:00 pm" in the business timezone (an end on another day names it). */
+export function formatOvertimeWindow(start: Date, end: Date): string {
+  const day = (d: Date) => new Intl.DateTimeFormat("en-IN", {
+    timeZone: IST, weekday: "short", day: "numeric", month: "short",
+  }).format(d);
+  const time = (d: Date) => new Intl.DateTimeFormat("en-IN", {
+    timeZone: IST, hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(d);
+  const sameDay = day(start) === day(end);
+  return `${day(start)}, ${time(start)} to ${sameDay ? "" : `${day(end)}, `}${time(end)}`;
+}
+
+/** A manager asks an employee to work overtime. */
+export const overtimeAskedOfEmployee = (manager: string | null | undefined, window: string, id?: string): PushMessage => ({
+  type: "overtimeRequested",
+  area: "overtime",
+  id,
+  title: "Overtime requested",
+  body: `${who(manager) === "An employee" ? "Your manager" : who(manager)} asked you to work overtime on ${window}. Accept or decline before it starts.`,
 });
 
-export const overtimeDecided = (approved: boolean, approvedHours?: number): PushMessage => ({
+/** An employee asks to work overtime. */
+export const overtimeAskedByEmployee = (name: string | null | undefined, window: string, id?: string): PushMessage => ({
+  type: "overtimeRequested",
+  area: "overtime",
+  id,
+  title: "Overtime request to review",
+  body: `${who(name)} asked to work overtime on ${window}.`,
+});
+
+/** The other side accepted or declined; sent to whoever asked. */
+export const overtimeDecided = (accepted: boolean, by: string | null | undefined, window: string, id?: string): PushMessage => ({
   type: "overtimeDecided",
-  area: "selfAttendance",
-  title: approved ? "Overtime approved" : "Overtime rejected",
-  body: approved && approvedHours && approvedHours > 0
-    ? `${formatHours(approvedHours)} of overtime was approved.`
-    : approved ? "Your overtime was approved." : "Your overtime was not approved.",
+  area: "overtime",
+  id,
+  title: accepted ? "Overtime accepted" : "Overtime declined",
+  body: `${by?.trim() || "They"} ${accepted ? "accepted" : "declined"} the overtime on ${window}.`,
+});
+
+/** A pending or accepted request was cancelled before it started; sent to the other side. */
+export const overtimeCancelled = (by: string | null | undefined, window: string, id?: string): PushMessage => ({
+  type: "overtimeCancelled",
+  area: "overtime",
+  id,
+  title: "Overtime cancelled",
+  body: `${by?.trim() || "Someone"} cancelled the overtime on ${window}.`,
 });
 
 // ------------------------------------------------------------------ location
@@ -203,7 +242,3 @@ export const offSiteFinished = (
     ? `${who(name)} completed "${title}".`
     : `${who(name)} could not complete "${title}".`,
 });
-
-function formatHours(hours: number): string {
-  return `${(Math.round(hours * 100) / 100).toString()} h`;
-}

@@ -245,16 +245,6 @@ describe("attendance operations that notify", () => {
     assert.equal(toEmployee.message.title, "Check-out correction approved");
   });
 
-  it("tells the employee when overtime is decided", async () => {
-    await lateEntry({ potentialOvertimeHours: 2, overtimeStatus: "pending", checkoutStatus: "none" });
-    const { sent, notifier } = recorder();
-    await run(staffDb(), admin, "ReviewOvertime", { entryId: "e1", decision: "approve", approvedHours: 1.5 }, notifier);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].message.type, "overtimeDecided");
-    assert.match(sent[0].message.body, /1.5 h/);
-    assert.deepEqual(sent[0].recipients, [{ uid: "emp", role: "employee" }]);
-  });
-
   async function openSession() {
     await firestore.doc("organization_settings/o1").set({
       organizationId: "o1", trackLocationDuringShift: true, locationWarningMinutes: 10, locationAlertMinutes: 15,

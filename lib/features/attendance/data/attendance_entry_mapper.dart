@@ -41,6 +41,7 @@ abstract final class AttendanceEntryMapper {
         OvertimeStatus.none,
       ),
       approvedOvertimeHours: _number(data['approvedOvertimeHours']),
+      overtimeRequestIds: _strings(data['overtimeRequestIds']),
       correctionStatus: _enum(
         CorrectionStatus.values,
         data['correctionStatus'],
@@ -65,6 +66,9 @@ abstract final class AttendanceEntryMapper {
     final number = value is num ? value.toInt() : 0;
     return number < 0 ? 0 : number;
   }
+
+  static List<String> _strings(Object? value) =>
+      value is List ? List.unmodifiable(value.whereType<String>()) : const [];
 
   static double? _number(Object? value) =>
       value is num ? value.toDouble() : null;

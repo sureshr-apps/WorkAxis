@@ -12,8 +12,8 @@ import 'package:workaxis/features/attendance/domain/services/checkout_stage.dart
 
 /// Reads exceptions from Firestore (scoped so the queries satisfy
 /// `firestore.rules`) and sends every decision through the `dataOp`
-/// operations `RequestCheckoutCorrection`, `ReviewCheckoutCorrection` and
-/// `ReviewOvertime`, which update the attendance entry server-side.
+/// operations `RequestCheckoutCorrection` and `ReviewCheckoutCorrection`,
+/// which update the attendance entry server-side.
 class FirestoreAttendanceExceptionsRepository
     implements AttendanceExceptionsRepository {
   FirestoreAttendanceExceptionsRepository({
@@ -120,68 +120,13 @@ class FirestoreAttendanceExceptionsRepository
     required CorrectionDecision decision,
     String? note,
     String? activeBranchId,
-    OvertimeDecision? overtimeDecision,
-    double? approvedOvertimeHours,
   }) async {
     final scope = AttendanceExceptionsScope.reviewer(access, activeBranchId);
     final trimmed = note?.trim();
-    final decideOvertime =
-        decision == CorrectionDecision.approve && overtimeDecision != null;
     await gateway.call('ReviewCheckoutCorrection', {
       'id': correctionId,
       'decision': decision.name,
       if (trimmed != null && trimmed.isNotEmpty) 'note': trimmed,
-      if (decideOvertime) 'overtimeDecision': overtimeDecision.name,
-      if (decideOvertime &&
-          overtimeDecision == OvertimeDecision.approve &&
-          approvedOvertimeHours != null)
-        'approvedOvertimeHours': approvedOvertimeHours,
-      'activeBranchId': ?scope.branchId,
-    });
-  }
-
-  @override
-  Future<List<AttendanceEntry>> getPendingOvertime({
-    required UserAccessContext access,
-    String? activeBranchId,
-  }) async {
-    final scope = AttendanceExceptionsScope.reviewer(access, activeBranchId);
-    try {
-      var query = _firestore
-          .collection('attendance_entries')
-          .where('organizationId', isEqualTo: scope.organizationId)
-          .where('overtimeStatus', isEqualTo: 'pending');
-      if (scope.branchId != null) {
-        query = query.where('branchId', isEqualTo: scope.branchId);
-      }
-      final snapshot = await query.limit(maxPerQuery).get();
-      final entries =
-          snapshot.docs
-              .map((d) => AttendanceEntryMapper.fromData(d.id, d.data()))
-              .where((e) => e.hasPendingOvertime)
-              .where((e) => e.employeeId != access.user.id)
-              .toList()
-            ..sort((a, b) => a.workDate.compareTo(b.workDate));
-      return List.unmodifiable(entries);
-    } catch (e, st) {
-      throw mapBackendError(e, st);
-    }
-  }
-
-  @override
-  Future<void> reviewOvertime({
-    required UserAccessContext access,
-    required String entryId,
-    required OvertimeDecision decision,
-    double? approvedHours,
-    String? activeBranchId,
-  }) async {
-    final scope = AttendanceExceptionsScope.reviewer(access, activeBranchId);
-    await gateway.call('ReviewOvertime', {
-      'entryId': entryId,
-      'decision': decision.name,
-      if (decision == OvertimeDecision.approve && approvedHours != null)
-        'approvedHours': approvedHours,
       'activeBranchId': ?scope.branchId,
     });
   }

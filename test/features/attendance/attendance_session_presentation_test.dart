@@ -149,22 +149,22 @@ void main() {
       expect(entry.checkOutLabel, 'In progress');
     });
 
-    test('overtime labels cover pending, approved and rejected', () {
+    test('overtime labels separate paid overtime from unpaid extra time', () {
+      // Beyond the schedule but no accepted request covers it.
       expect(
-        nightShift(
-          potentialOvertimeHours: 2,
-          overtimeStatus: OvertimeStatus.pending,
-        ).overtimeLabel,
-        '2h potential OT · Pending',
+        nightShift(potentialOvertimeHours: 2).overtimeLabel,
+        '2h extra time (unpaid)',
       );
+      // An accepted window covers part of it.
       expect(
         nightShift(
           potentialOvertimeHours: 2,
           overtimeStatus: OvertimeStatus.approved,
           approvedOvertimeHours: 1.5,
         ).overtimeLabel,
-        '1.5h OT approved of 2h',
+        '1.5h OT approved · 0.5h extra time (unpaid)',
       );
+      // An accepted window covers all of it.
       expect(
         nightShift(
           potentialOvertimeHours: 2,
@@ -173,14 +173,26 @@ void main() {
         ).overtimeLabel,
         '2h OT approved',
       );
+      // Worked inside a window without going beyond the scheduled hours.
       expect(
         nightShift(
-          potentialOvertimeHours: 2,
-          overtimeStatus: OvertimeStatus.rejected,
+          overtimeStatus: OvertimeStatus.approved,
+          approvedOvertimeHours: 1,
         ).overtimeLabel,
-        '2h potential OT · Rejected',
+        '1h OT approved',
       );
       expect(nightShift().overtimeLabel, isNull);
+    });
+
+    test('paid overtime and extra time are exposed as hours', () {
+      final entry = nightShift(
+        potentialOvertimeHours: 2,
+        overtimeStatus: OvertimeStatus.approved,
+        approvedOvertimeHours: 0.5,
+      );
+      expect(entry.paidOvertimeHours, 0.5);
+      expect(entry.extraTimeHours, 1.5);
+      expect(nightShift(potentialOvertimeHours: 1).paidOvertimeHours, 0);
     });
 
     test('a pending correction is mentioned', () {
@@ -200,28 +212,26 @@ void main() {
   });
 
   group('AttendanceDaySummarySessionPresentation', () {
-    test('reports the most pressing state and pending overtime', () {
+    test('reports the most pressing state and the extra time of the day', () {
       final summary = AttendanceDaySummary.fromEntries([
         nightShift(
           id: 'a',
           checkOutAt: ist(6, 23),
           checkoutStatus: CheckoutStatus.late,
           potentialOvertimeHours: 1,
-          overtimeStatus: OvertimeStatus.pending,
         ),
         nightShift(
           id: 'b',
           checkoutStatus: CheckoutStatus.missing,
           sessionClosedAt: ist(7, 13),
           potentialOvertimeHours: 0.5,
-          overtimeStatus: OvertimeStatus.pending,
         ),
       ]).single;
 
       expect(summary.checkoutStateDisplay!.label, 'Missing check-out');
       expect(summary.lastCheckOutLabel, 'Missing');
-      expect(summary.overtimeLabel, '1.5h potential OT · Pending');
-      expect(summary.overtimeChipType, StatusType.pending);
+      expect(summary.overtimeLabel, '1.5h extra time (unpaid)');
+      expect(summary.overtimeChipType, StatusType.neutral);
       expect(summary.shiftWindowLabel, 'Shift 9:00 PM – 5:00 AM (next day)');
     });
 

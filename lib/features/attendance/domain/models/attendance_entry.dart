@@ -18,8 +18,10 @@ enum AttendanceReviewDecision { verify, dismiss }
 /// - [corrected]: a manager approved the employee's correction.
 enum CheckoutStatus { none, overdue, late, limitExceeded, missing, corrected }
 
-/// Approval of hours worked beyond the schedule. Only approved hours are paid.
-enum OvertimeStatus { none, pending, approved, rejected }
+/// Whether a session has paid overtime: [approved] when it overlaps an
+/// accepted overtime request. Time worked beyond the schedule that no accepted
+/// request covers is extra time and is not paid.
+enum OvertimeStatus { none, approved }
 
 /// The employee's request to correct a missing or late check-out.
 enum CorrectionStatus { none, pending, approved, rejected }
@@ -53,6 +55,7 @@ class AttendanceEntry {
     this.potentialOvertimeHours = 0,
     this.overtimeStatus = OvertimeStatus.none,
     this.approvedOvertimeHours,
+    this.overtimeRequestIds = const [],
     this.correctionStatus = CorrectionStatus.none,
     this.correctionId,
     this.source,
@@ -96,10 +99,16 @@ class AttendanceEntry {
   /// The check-out time comes from an approved correction.
   final bool checkOutCorrected;
 
-  /// Hours beyond the schedule credited to this session.
+  /// Hours worked beyond the scheduled hours, whether or not a request
+  /// covers them.
   final double potentialOvertimeHours;
   final OvertimeStatus overtimeStatus;
+
+  /// Hours worked inside accepted overtime requests (the paid overtime).
   final double? approvedOvertimeHours;
+
+  /// The accepted overtime requests this session's overtime comes from.
+  final List<String> overtimeRequestIds;
   final CorrectionStatus correctionStatus;
   final String? correctionId;
 
@@ -154,9 +163,8 @@ class AttendanceEntry {
     checkOutCorrected: checkOutCorrected,
     potentialOvertimeHours: potentialOvertimeHours,
     overtimeStatus: overtimeStatus ?? this.overtimeStatus,
-    approvedOvertimeHours: overtimeStatus == OvertimeStatus.rejected
-        ? null
-        : approvedOvertimeHours ?? this.approvedOvertimeHours,
+    approvedOvertimeHours: approvedOvertimeHours ?? this.approvedOvertimeHours,
+    overtimeRequestIds: overtimeRequestIds,
     correctionStatus: correctionStatus ?? this.correctionStatus,
     correctionId: correctionId ?? this.correctionId,
     source: source,

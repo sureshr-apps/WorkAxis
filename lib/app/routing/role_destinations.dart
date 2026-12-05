@@ -92,6 +92,12 @@ abstract final class RoleDestinations {
       route: AppRoutes.orgAdminOffSiteWork,
     ),
     AppNavDestination(
+      label: 'Overtime',
+      icon: Icons.more_time_outlined,
+      selectedIcon: Icons.more_time,
+      route: AppRoutes.orgAdminOvertime,
+    ),
+    AppNavDestination(
       label: 'Reports',
       icon: Icons.analytics_outlined,
       selectedIcon: Icons.analytics,
@@ -155,6 +161,12 @@ abstract final class RoleDestinations {
       route: AppRoutes.branchManagerOffSiteWork,
     ),
     AppNavDestination(
+      label: 'Overtime',
+      icon: Icons.more_time_outlined,
+      selectedIcon: Icons.more_time,
+      route: AppRoutes.branchManagerOvertime,
+    ),
+    AppNavDestination(
       label: 'Reports',
       icon: Icons.assessment_outlined,
       selectedIcon: Icons.assessment,
@@ -198,6 +210,12 @@ abstract final class RoleDestinations {
       icon: Icons.near_me_outlined,
       selectedIcon: Icons.near_me,
       route: AppRoutes.employeeOffSiteWork,
+    ),
+    AppNavDestination(
+      label: 'Overtime',
+      icon: Icons.more_time_outlined,
+      selectedIcon: Icons.more_time,
+      route: AppRoutes.employeeOvertime,
     ),
     AppNavDestination(
       label: 'Returns',

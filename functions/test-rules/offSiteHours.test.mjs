@@ -69,7 +69,7 @@ describe("starting a flagged off-site assignment", () => {
 });
 
 describe("off-site working hours", () => {
-  it("adds the hours to attendance once, with overtime beyond the schedule pending", async () => {
+  it("adds the hours to attendance once, with time beyond the schedule as unpaid extra time", async () => {
     await seedCheckedOutSession();
     const db = new FakeDb()
       .whenCall((c) => /from off_site_work_assignment a/i.test(c.sql) ? [assignmentRow()] : undefined);
@@ -83,7 +83,7 @@ describe("off-site working hours", () => {
     assert.equal(entry.checkInAt.toMillis(), ist("2026-11-24T13:35:00").getTime());
     assert.equal(entry.checkOutAt.toMillis(), ist("2026-11-24T14:35:00").getTime());
     assert.equal(entry.potentialOvertimeHours, 0.5);
-    assert.equal(entry.overtimeStatus, "pending");
+    assert.equal(entry.overtimeStatus, "none");
     assert.equal(entry.scheduledHours, 8);
     const marked = db.calls.find((c) => /update off_site_work_assignment set attendance_entry_id/i.test(c.sql));
     assert.deepEqual(marked.params, ["as1", "offsite_as1"]);

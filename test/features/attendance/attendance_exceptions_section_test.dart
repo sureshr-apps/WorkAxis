@@ -11,7 +11,6 @@ import 'package:workaxis/features/attendance/data/mock_attendance_repository.dar
 import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
 import 'package:workaxis/features/attendance/presentation/controllers/attendance_controller.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/correction_review_tile.dart';
-import 'package:workaxis/features/attendance/presentation/screens/widgets/overtime_review_tile.dart';
 import 'package:workaxis/features/authentication/domain/models/app_user.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/data/mock_organization_members_repository.dart';
@@ -111,7 +110,7 @@ void main() {
 
     expect(find.text('Exceptions to review'), findsOneWidget);
     expect(find.text('Check-out corrections (1)'), findsOneWidget);
-    expect(find.text('Overtime approvals (1)'), findsOneWidget);
+    expect(find.text('Overtime approvals (1)'), findsNothing);
     expect(
       find.descendant(
         of: find.byType(CorrectionReviewTile),
@@ -147,73 +146,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('overtime hours are validated against the potential', (
-    tester,
-  ) async {
-    await pump(tester, role: UserRole.orgAdmin, userId: 'user-oa-01');
-
-    expect(find.text('2h potential OT'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(OvertimeReviewTile),
-        matching: find.text('Approve'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Approve overtime?'), findsOneWidget);
-
-    final field = find.descendant(
-      of: find.byType(Dialog),
-      matching: find.byType(TextField),
-    );
-    expect(tester.widget<TextField>(field).controller!.text, '2');
-
-    await tester.enterText(field, '3');
-    await tester.pump();
-    expect(find.text('At most 2h (the potential overtime).'), findsOneWidget);
-
-    await tester.tap(inDialog('Approve'));
-    await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsOneWidget);
-
-    await tester.enterText(field, '1.5');
-    await tester.tap(inDialog('Approve'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(Dialog), findsNothing);
-    expect(find.text('Overtime approved.'), findsOneWidget);
-    expect(find.text('Overtime approvals (0)'), findsOneWidget);
-  });
-
-  testWidgets('rejecting overtime asks for confirmation', (tester) async {
-    await pump(tester, role: UserRole.orgAdmin, userId: 'user-oa-01');
-
-    await tester.tap(
-      find.descendant(
-        of: find.byType(OvertimeReviewTile),
-        matching: find.text('Reject'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Reject overtime?'), findsOneWidget);
-
-    await tester.tap(inDialog('Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.text('Overtime approvals (1)'), findsOneWidget);
-
-    await tester.tap(
-      find.descendant(
-        of: find.byType(OvertimeReviewTile),
-        matching: find.text('Reject'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(inDialog('Reject'));
-    await tester.pumpAndSettle();
-    expect(find.text('Overtime rejected.'), findsOneWidget);
-    expect(find.text('Overtime approvals (0)'), findsOneWidget);
-  });
-
   testWidgets('Branch Manager lists follow the active branch', (tester) async {
     await pump(
       tester,
@@ -232,7 +164,6 @@ void main() {
 
     expect(find.byType(CorrectionReviewTile), findsNothing);
     expect(find.text('Check-out corrections (0)'), findsOneWidget);
-    expect(find.text('Overtime approvals (0)'), findsOneWidget);
   });
 
   testWidgets('employees never see the review section', (tester) async {
@@ -245,18 +176,15 @@ void main() {
     expect(find.text('Exceptions to review'), findsNothing);
   });
 
-  testWidgets('stacks both lists on a phone without overflow', (tester) async {
+  testWidgets('fits a phone without overflow', (tester) async {
     await pump(
       tester,
       role: UserRole.orgAdmin,
       userId: 'user-oa-01',
       width: 390,
     );
-    final corrections = tester.getTopLeft(
-      find.text('Check-out corrections (1)'),
-    );
-    final overtime = tester.getTopLeft(find.text('Overtime approvals (1)'));
-    expect(overtime.dy, greaterThan(corrections.dy));
+    expect(find.text('Check-out corrections (1)'), findsOneWidget);
+    expect(find.text('Overtime approvals (1)'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

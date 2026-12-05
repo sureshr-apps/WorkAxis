@@ -163,8 +163,9 @@ WorkAxis defines stable domain repository contracts in `lib/features/*/domain/re
   controllers from it):
   - an employee's sessions with a missing or late check-out, and check-out
     correction requests (`RequestCheckoutCorrection`)
-  - pending corrections and pending overtime for an organization or active
-    branch, and their approval (`ReviewCheckoutCorrection`, `ReviewOvertime`)
+  - pending corrections for an organization or active branch, and their
+    approval (`ReviewCheckoutCorrection`); overtime is no longer decided here
+    (see section 26)
   - reads come from Firestore (scoped to satisfy the rules); every decision goes
     through `dataOp`, which updates the attendance entry server-side
 
@@ -188,7 +189,8 @@ Mock implementations live exclusively under `lib/features/*/data/`:
 - `MockBranchManagementRepository`: Uses `MockAccessDataSource` as the authoritative branch and user-to-branch assignment source; keeps geofence and kiosk state in branch-specific mock settings. Pairing codes are generated in memory and not persisted.
 - `MockOrganizationMembersRepository`: Stores typed organization member fixtures, enforces role and branch scopes, and updates the access projection after mock profile changes. The initial password is discarded; newly created mock profiles do not authenticate until a future auth integration wires them to Firebase Authentication.
 - `MockAttendanceRepository`: Stores typed daily/history fixtures, scopes employee reads to the current employee and manager reads to the active assigned branch, and supports mock exception review.
-- `MockAttendanceExceptionsRepository`: In-memory check-out corrections and overtime approvals (a night shift with a missing check-out, a pending correction and pending overtime) with the same role and branch scoping.
+- `MockAttendanceExceptionsRepository`: In-memory check-out corrections (a night shift with a missing check-out, a pending correction and a session with unpaid extra time) with the same role and branch scoping.
+- `MockOvertimeRepository`: In-memory overtime requests (an offer waiting for the employee, a request waiting for a manager, an accepted and a declined window) applying the server rules the screens depend on (future start, no overlap, the other side answers, nothing changes once a window starts).
 
 Controllers interact strictly with the abstract repository interfaces injected via `Provider`. Replacing mock data with real Firebase / PostgreSQL (through the `dataOp` data gateway) data sources requires zero modifications to presentation widgets or controllers.
 
@@ -656,7 +658,8 @@ still needs the branch geofence), starts the assignment, and no return is
 needed. When they complete it (or mark it unable to complete) the server adds
 the time from start to finish to attendance as an `attendance_entries`
 document with `source: "off-site-work"`, joining that shift date's overtime
-calculation; managers approve any overtime as usual. Attendance is in
+calculation, so overtime counts only where an accepted overtime request
+covers it (section 26). Attendance is in
 Firestore and the assignment in SQL, so the entry is written after the
 milestone commits and a sweep retries any that failed (see
 `docs/backend-api.md`). Completion evidence can be a
@@ -857,3 +860,56 @@ employee's on-phone location warning stays a local notification
 - **Dependency.** `firebase_messaging` ^17.1.0 (matches `firebase_core` 5).
   `getToken`/`onTokenRefresh` are used although marked deprecated, because the
   server sends to classic FCM registration tokens.
+
+## 26. Overtime requests (pre-approved overtime)
+
+`lib/features/overtime/`. Overtime is agreed **before** it is worked. A
+Branch Manager or Organization Admin asks an employee to work a window
+(date, start, end, reason) and the employee accepts or declines; an employee
+can equally ask for a window and a manager of their branch (or an Org Admin)
+accepts or declines. The answer has to come before the window starts; a
+pending request whose window started is shown as *expired* (derived by the
+server). Either side can cancel a pending or accepted request until the
+window starts. The old after-the-fact review of overtime (`ReviewOvertime`,
+the "Overtime approvals" list, the overtime choice in the correction dialog)
+has been removed.
+
+- **Layers.** Domain: `OvertimeRequest`, `OvertimeRequestStatus`
+  (pending, accepted, declined, cancelled, expired), `OvertimeInitiator`
+  (employee, manager), `OvertimeRequestDraft`, `OvertimeResponse`,
+  `OvertimeRepository`, and two pure services: `OvertimeActions` (who may
+  respond/cancel which request; the server enforces the same rules) and
+  `OvertimeWindow` (a date plus two business-clock times become the window's
+  instants; an end before the start runs past midnight). Data:
+  `OvertimeRemoteDataSource` + `SqlConnectOvertimeRepository` over the
+  `dataOp` operations `ListOvertimeRequests`, `CreateOvertimeRequest`
+  (retry-safe through `IdempotentCreates`), `RespondToOvertimeRequest` and
+  `CancelOvertimeRequest`; `MockOvertimeRepository` for demo mode and tests.
+  Presentation: `OvertimeController` (server-paged list with a status filter,
+  `SessionScoped`, reset on sign-out and branch change; provided with
+  `ChangeNotifierProvider` in `lib/app/app.dart`) and one adaptive
+  `OvertimeScreen` shared by the three role areas.
+- **Routes and navigation.** `/employee/overtime`,
+  `/branch-manager/overtime` and `/organization/overtime`, each with an
+  "Overtime" entry in its role's navigation drawer/sidebar. Push notifications
+  for overtime open these screens (`PushRouteValidator` already follows any
+  plain path inside the user's role area).
+- **Business time.** Windows are picked and shown on the business clock
+  (Asia/Kolkata) through `BusinessTime` and `AttendanceTimeFormat`, never the
+  device zone; they are sent to the server as UTC instants.
+- **What counts as overtime.** Only worked time inside an **accepted** window
+  is paid overtime (`approvedOvertimeHours`, `overtimeStatus: approved` on the
+  attendance entry, with the contributing `overtimeRequestIds`). Time worked
+  beyond the scheduled hours that no accepted window covers is *extra time*
+  and is not paid: attendance cards and session details show
+  "`1.5h OT approved · 0.5h extra time (unpaid)`" (`OvertimeSummaryLabel`),
+  where extra time = `max(0, potentialOvertimeHours - approvedOvertimeHours)`
+  and `potentialOvertimeHours` now means hours worked beyond the schedule.
+  `OvertimeStatus` is therefore only `none` or `approved`; older stored
+  values (`pending`, `rejected`) read as `none`. A check-out correction no
+  longer decides overtime; the server recomputes it from the accepted windows
+  when the correction is approved.
+- **Scope.** Employees see their own requests; a Branch Manager works within
+  the active branch (sent as `activeBranchId`); an Org Admin sees the whole
+  organization. Managers can only request overtime for active employees of
+  the chosen branch with sign-in access.

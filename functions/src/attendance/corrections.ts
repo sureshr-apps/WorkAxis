@@ -41,16 +41,3 @@ export function validateRequestedCheckOut(entry: CorrectableEntry, requested: Da
     throw invalid(`A session cannot be longer than ${MAX_CORRECTED_SESSION_HOURS} hours.`);
   }
 }
-
-/** Approved overtime hours: the potential by default, at most the potential, two decimals. */
-export function approvedOvertimeHours(potential: number, requested: number | undefined): number {
-  if (!(potential > 0)) throw precondition("This attendance has no overtime to review.");
-  const hours = requested ?? potential;
-  if (!Number.isFinite(hours) || hours <= 0 || hours > potential + 1e-9) {
-    throw invalid(`Approved overtime must be more than 0 and at most ${potential} hours.`);
-  }
-  if (Math.abs(hours * 100 - Math.round(hours * 100)) > 1e-6) {
-    throw invalid("Approved overtime can have at most two decimal places.");
-  }
-  return Math.round(hours * 100) / 100;
-}

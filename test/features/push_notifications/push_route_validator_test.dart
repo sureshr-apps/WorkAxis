@@ -7,6 +7,7 @@ void main() {
     UserRole.employee: [
       '/employee',
       '/employee/leaves',
+      '/employee/overtime',
       '/employee/returns',
       '/employee/off-site-work/abc-123',
     ],
@@ -14,6 +15,7 @@ void main() {
       '/branch-manager',
       '/branch-manager/attendance',
       '/branch-manager/leaves',
+      '/branch-manager/overtime',
       '/branch-manager/returns',
       '/branch-manager/off-site-work/abc-123',
     ],
@@ -21,6 +23,7 @@ void main() {
       '/organization',
       '/organization/attendance',
       '/organization/leaves',
+      '/organization/overtime',
       '/organization/returns',
       '/organization/off-site-work/abc-123',
     ],
