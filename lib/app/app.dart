@@ -36,7 +36,6 @@ import 'package:workaxis/features/leave_policy/presentation/controllers/leave_po
 import 'package:workaxis/features/off_site_work/presentation/controllers/off_site_work_controller.dart';
 import 'package:workaxis/features/overtime/presentation/controllers/overtime_controller.dart';
 import 'package:workaxis/features/settings/presentation/controllers/settings_controller.dart';
-import 'package:workaxis/features/location_tracking/domain/services/shift_location_tracker.dart';
 import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_controller.dart';
 import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_off_site_listener.dart';
 import 'package:workaxis/features/push_notifications/presentation/controllers/push_notifications_controller.dart';
@@ -120,13 +119,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
     );
     final tracking = repos.locationTracking;
     _locationTrackingController = LocationTrackingController(
-      tracker: ShiftLocationTracker(
-        source: tracking.source,
-        notifier: tracking.notifier,
-        storage: tracking.storage,
-        reporter: tracking.reporter,
-        now: tracking.now,
-      ),
+      tracker: tracking.createTracker(),
       storage: tracking.storage,
       notifier: tracking.notifier,
       now: tracking.now,

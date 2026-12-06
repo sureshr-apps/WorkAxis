@@ -18,4 +18,9 @@ abstract final class TrackingStorageKeys {
 
   /// The session whose consent prompt the employee declined.
   static String declined(String userId) => 'location_tracking.declined.$userId';
+
+  /// The request the background tracker is following, so it can carry on when
+  /// the system restarts it without the app. One at a time: a phone follows a
+  /// single session.
+  static const String serviceRequest = 'location_tracking.service_request';
 }

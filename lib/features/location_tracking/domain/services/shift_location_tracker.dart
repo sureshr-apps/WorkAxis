@@ -13,6 +13,7 @@ import 'package:workaxis/features/location_tracking/domain/models/tracking_state
 import 'package:workaxis/features/location_tracking/domain/ports/location_alert_reporter.dart';
 import 'package:workaxis/features/location_tracking/domain/ports/location_source.dart';
 import 'package:workaxis/features/location_tracking/domain/ports/shift_notifier.dart';
+import 'package:workaxis/features/location_tracking/domain/ports/shift_tracking.dart';
 import 'package:workaxis/features/location_tracking/domain/ports/tracking_storage.dart';
 import 'package:workaxis/features/location_tracking/domain/services/geofence_evaluator.dart';
 import 'package:workaxis/features/location_tracking/domain/services/interruption_message.dart';
@@ -25,7 +26,7 @@ import 'package:workaxis/features/location_tracking/domain/services/shift_locati
 ///
 /// Nothing here calls the server except through [LocationAlertReporter], and
 /// that is only for an alert, a return or a best-effort heartbeat.
-class ShiftLocationTracker extends ChangeNotifier {
+class ShiftLocationTracker extends ChangeNotifier implements ShiftTracking {
   ShiftLocationTracker({
     required this._source,
     required this._notifier,
@@ -62,22 +63,26 @@ class ShiftLocationTracker extends ChangeNotifier {
   bool _latestFixMocked = false;
   String? _interruptionNotice;
 
-  /// Whether a session is being followed.
+  @override
   bool get isTracking => _state != null;
 
-  /// The session being followed, if any.
+  @override
   String? get trackedEntryId => _state?.entryId;
 
-  /// Whether counting is paused (break or off-site assignment).
+  @override
   bool get isPaused => _state?.isPaused ?? false;
 
-  /// The latest position check came from a mock-location app.
+  @override
   bool get isFakeLocationDetected => !isPaused && _latestFixMocked;
 
-  /// Message to show once after tracking resumed from a long interruption.
+  @override
   String? get interruptionNotice => _interruptionNotice;
 
-  /// Marks the interruption notice as shown.
+  /// Whether reports are still waiting to reach the server (offline, or
+  /// waiting for a retry). They stay on disk until delivered.
+  bool get hasPendingReports => !_queue.isEmpty;
+
+  @override
   void clearInterruptionNotice() {
     if (_interruptionNotice == null) return;
     _interruptionNotice = null;
@@ -86,6 +91,7 @@ class ShiftLocationTracker extends ChangeNotifier {
 
   /// Completes when everything requested so far (steps, deliveries and
   /// heartbeats) is done. For tests.
+  @override
   Future<void> get idle async {
     while (true) {
       final work = _work;
@@ -108,6 +114,7 @@ class ShiftLocationTracker extends ChangeNotifier {
   /// than the engine's tolerance the interruption is settled first
   /// ([ShiftLocationEngine.recover]). [pausedFor] starts the run already
   /// paused, so its first heartbeat says so.
+  @override
   Future<void> start(TrackingRequest request, {PauseReason? pausedFor}) =>
       _enqueue(() async {
         final current = _state;
@@ -173,6 +180,7 @@ class ShiftLocationTracker extends ChangeNotifier {
 
   /// Stops counting (break, off-site). Ends an open period; when its alert
   /// was reported, queues the return at the current time.
+  @override
   Future<void> pause(PauseReason reason) => _enqueue(() async {
     final state = _state;
     if (state == null) return;
@@ -181,6 +189,7 @@ class ShiftLocationTracker extends ChangeNotifier {
   });
 
   /// Counts again once no pause remains.
+  @override
   Future<void> resume(PauseReason reason) => _enqueue(() async {
     final state = _state;
     if (state == null) return;
@@ -190,6 +199,7 @@ class ShiftLocationTracker extends ChangeNotifier {
 
   /// Ends tracking (check-out, session closed, sign-out). Reports still
   /// waiting for the network stay queued and are retried later.
+  @override
   Future<void> stop() => _enqueue(() async {
     if (_state == null) return;
     await _halt();
@@ -197,6 +207,7 @@ class ShiftLocationTracker extends ChangeNotifier {
   });
 
   /// The app came back to the foreground: retry waiting reports at once.
+  @override
   Future<void> onAppResumed() => _enqueue(() async {
     _requestFlush(force: true);
   });

@@ -96,6 +96,8 @@ import 'package:workaxis/features/overtime/domain/repositories/overtime_reposito
 import 'package:workaxis/features/settings/data/firestore_settings_repository.dart';
 import 'package:workaxis/features/settings/data/mock_settings_repository.dart';
 import 'package:workaxis/features/settings/domain/repositories/settings_repository.dart';
+import 'package:workaxis/features/location_tracking/data/background/background_shift_tracking.dart';
+import 'package:workaxis/features/location_tracking/data/background/flutter_background_tracker_channel.dart';
 import 'package:workaxis/features/location_tracking/data/gateway_location_alert_reporter.dart';
 import 'package:workaxis/features/location_tracking/data/geolocator_location_source.dart';
 import 'package:workaxis/features/location_tracking/data/local_shift_notifier.dart';
@@ -312,6 +314,14 @@ class BackendFactory {
           // The foreground location service is Android's.
           isSupported: isAndroid,
           now: now ?? systemNow,
+          // Tracking runs in a background service so it outlives the screen.
+          backgroundTracker: isAndroid
+              ? BackgroundShiftTracking(
+                  channel: FlutterBackgroundTrackerChannel(
+                    notifications: localNotifications,
+                  ),
+                )
+              : null,
         ),
         pushNotifications: PushNotificationServices.firebase(
           gateway: data,

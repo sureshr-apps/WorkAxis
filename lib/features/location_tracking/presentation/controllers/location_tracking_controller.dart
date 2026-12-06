@@ -11,8 +11,8 @@ import 'package:workaxis/features/location_tracking/domain/models/geofence.dart'
 import 'package:workaxis/features/location_tracking/domain/models/tracking_request.dart';
 import 'package:workaxis/features/location_tracking/domain/models/tracking_state.dart';
 import 'package:workaxis/features/location_tracking/domain/ports/shift_notifier.dart';
+import 'package:workaxis/features/location_tracking/domain/ports/shift_tracking.dart';
 import 'package:workaxis/features/location_tracking/domain/ports/tracking_storage.dart';
-import 'package:workaxis/features/location_tracking/domain/services/shift_location_tracker.dart';
 
 /// What the "location tracking" indicator shows.
 enum LocationTrackingStatus { off, active, paused }
@@ -33,7 +33,7 @@ class LocationTrackingController extends ChangeNotifier
     _tracker.addListener(notifyListeners);
   }
 
-  final ShiftLocationTracker _tracker;
+  final ShiftTracking _tracker;
   final TrackingStorage _storage;
   final ShiftNotifier _notifier;
   final Now _now;
@@ -45,7 +45,7 @@ class LocationTrackingController extends ChangeNotifier
   String? _userId;
 
   /// The tracker, for the off-site pause hook.
-  ShiftLocationTracker get tracker => _tracker;
+  ShiftTracking get tracker => _tracker;
 
   /// Set while the consent prompt must be shown.
   ConsentRequest? get consentRequest => _consentRequest;

@@ -789,11 +789,38 @@ a return.
   mocked. The consent dialog tells the employee about interruptions and fake
   location.
 - **Platform**: `GeolocatorLocationSource` uses geolocator's position stream
-  with a foreground notification (service type `location`, "while in use"
-  access only; no background location permission). `BackendFactory` supplies
-  real services on Android and `LocationTrackingServices.disabled()` for demo
-  mode, web and other platforms.
-- **Dependencies**: `shared_preferences` (small persisted state/queue/consent)
+  ("while in use" access only; no background location permission).
+  `BackendFactory` supplies real services on Android and
+  `LocationTrackingServices.disabled()` for demo mode, web and other platforms.
+- **Background service (Android)**: the tracker must not live in the app's own
+  Flutter engine: that engine is destroyed with `MainActivity` (back button,
+  swipe from recents, Android reclaiming it) while a foreground service can
+  keep the process alive, which left a notification showing and no Dart code
+  checking anything ("tracking interrupted" on return). So on Android the
+  tracker runs in `flutter_background_service`'s own engine
+  (`data/background/`): `trackingServiceMain` builds a `ShiftLocationTracker`
+  (real geolocator source without its own foreground service, local notifier,
+  `shared_preferences` storage, `GatewayLocationAlertReporter` on a
+  `CallableDataGateway`, after `Firebase.initializeApp`; the signed-in user is
+  the native Firebase session shared by the process) and hands it to
+  `TrackerServiceHost`. The app holds a `BackgroundShiftTracking`
+  (`ShiftTracking` port, which `ShiftLocationTracker` also implements for demo
+  mode and tests) that sends JSON commands (`tracker_protocol.dart`: hello,
+  start, pause, resume, stop, app resumed, clear notice) and mirrors the
+  `TrackerSnapshot` the service sends back. Starting waits for the service's
+  `ready` answer (hello handshake) so no command is lost while its engine
+  boots. The host saves the followed request (`serviceRequest` key) so the
+  watchdog restart after a swipe-away carries on without the app; saved
+  requests older than 24 h are dropped, a service with nothing to track ends
+  itself after 2 minutes, and after a stop it keeps retrying undelivered
+  reports for up to 5 minutes before ending (the rest stay queued on disk for
+  the next shift's service). The service is `foregroundServiceType="location"`
+  with its own "Shift location checks" notification; `stopWithTask=false` is the
+  plugin default. It does not survive a phone restart (that would need
+  `ACCESS_BACKGROUND_LOCATION`), a force stop, or phone makers' "close all"
+  that kill whole processes.
+- **Dependencies**: `shared_preferences` (small persisted state/queue/consent),
+  `flutter_background_service` (the tracking engine that outlives the screen)
   and `flutter_local_notifications` (the local warning). The latter is pinned
   to `^20` because 21+ require `compileSdk` 37, which the current Android
   Gradle Plugin (9.1) does not support; it also needs core library desugaring
