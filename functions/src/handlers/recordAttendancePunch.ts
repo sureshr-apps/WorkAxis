@@ -13,7 +13,8 @@ import {
 import { loadEntryAlerts, planAlertClosures } from "../attendance/locationAlertStore";
 import { locationTracking } from "../attendance/locationTracking";
 import { assertNoActiveOffSiteShift } from "../attendance/offSiteHours";
-import { loadWindowsForWorkDate } from "../attendance/overtimeWindows";
+import { scheduleForCheckIn, windowCovering } from "../attendance/overtimeCoverage";
+import { loadWindowsForWorkDate, type OvertimeWindow } from "../attendance/overtimeWindows";
 import { attendanceTiming, sessionDeadlines } from "../attendance/sessionPolicy";
 import { resolveShift, type ResolvedShift } from "../attendance/shiftWindow";
 import {
@@ -119,9 +120,23 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     // it began); later punches keep the open session's shift date.
     let workDate: string;
     let shift: ResolvedShift | null = null;
+    let checkInWindows: OvertimeWindow[] = [];
     if (kind === "checkIn") {
       const spans = await loadScheduleSpans(await getDb(), member.id, workDateString(now));
-      shift = resolveShift(now, spans, timing.earlyCheckInMinutes);
+      // Accepted overtime lets an employee check in again after checking out,
+      // and on a day off, and moves the end the session is reminded about.
+      checkInWindows = await loadWindowsForWorkDate(
+        await getDb(),
+        branch.organizationId,
+        actor.uid,
+        workDateString(now),
+      );
+      try {
+        shift = resolveShift(now, spans, timing.earlyCheckInMinutes);
+      } catch (error) {
+        if (!windowCovering(now, checkInWindows, timing.earlyCheckInMinutes)) throw error;
+        shift = { shiftDate: workDateString(now), window: null };
+      }
       workDate = shift.shiftDate;
     } else {
       workDate = typeof initialState.get("workDateString") === "string"
@@ -209,7 +224,14 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
       }
 
       if (kind === "checkIn") {
-        const deadlines = sessionDeadlines(now, shift!.window, timing);
+        const scheduled = scheduleForCheckIn(
+          now,
+          shift!.window,
+          checkInWindows,
+          timing.earlyCheckInMinutes,
+          shift!.shiftDate,
+        );
+        const deadlines = sessionDeadlines(now, scheduled, timing);
         tx.create(newEntryRef!, {
           id: newEntryRef!.id,
           organizationId: branch.organizationId,
@@ -225,7 +247,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           breaks: [],
           kioskEntry: false,
           source: "employee-app",
-          ...shiftFields(shift!.window, deadlines),
+          ...shiftFields(scheduled, deadlines),
           createdAt: FieldValue.serverTimestamp(),
         });
         tx.set(stateRef, sessionStateData({

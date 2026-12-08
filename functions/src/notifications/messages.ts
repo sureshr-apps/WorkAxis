@@ -67,7 +67,31 @@ export const checkoutReminder = (): PushMessage => ({
   body: "Your shift has ended. Check out when you leave.",
 });
 
-export const checkoutOverdueForEmployee = (): PushMessage => ({
+/** "6:00 am" in the business timezone. */
+export function formatClockTime(at: Date): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(at);
+}
+
+/** The shift has just started and the employee has not checked in. */
+export const shiftStarting = (startAt: Date): PushMessage => ({
+  type: "shiftStart",
+  area: "selfAttendance",
+  title: "Your shift has started",
+  body: `Your shift started at ${formatClockTime(startAt)}. Check in when you arrive.`,
+});
+
+/** An accepted overtime window has just started and the employee is not checked in. */
+export const overtimeStarting = (startAt: Date, endAt: Date, id?: string): PushMessage => ({
+  type: "overtimeStart",
+  area: "selfAttendance",
+  id,
+  title: "Time to check in for overtime",
+  body: `Your overtime runs ${formatClockTime(startAt)} to ${formatClockTime(endAt)}. Check in to start it.`,
+});
+
+export const checkoutOverdueForEmployee =(): PushMessage => ({
   type: "checkoutOverdue",
   area: "selfAttendance",
   title: "Check-out overdue",

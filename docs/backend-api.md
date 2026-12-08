@@ -762,9 +762,26 @@ Scheduled shift end, actual check-out and session expiry are separate.
   `maxSessionHours`), `checkoutStatus: none`, `overtimeStatus: none`.
   Deadlines after the expiry are omitted; unscheduled sessions get only the
   expiry.
-- **Reminder (in-app).** The app shows a check-out reminder after
-  `checkoutReminderAt`. There are no push notifications.
-- **Overdue.** `sweepAttendanceSessions` (every 15 minutes) sets
+- **Reminder.** The app shows a check-out reminder after `checkoutReminderAt`
+  and the sweep sends the same reminder as a push.
+- **Overtime moves the end.** The session's scheduled end is the shift end
+  extended through accepted overtime windows that run on from it (start at or
+  before the end, repeatedly), so the reminder and overdue times follow the
+  overtime's end. A check-in inside an accepted window (from
+  `earlyCheckInMinutes` before it starts, also on a day off) is scheduled to
+  that window instead. Overtime accepted after check-in is picked up by the
+  sweep before it acts on a due reminder or overdue time
+  (`extendDeadlinesForOvertime`). An overtime window after a gap leaves the
+  shift's end alone: the employee checks out, then checks in again for it.
+  Checking in again after a check-out was never blocked by the server; only an
+  open session blocks it.
+- **Push reminders.** Besides the check-out reminder, the sweep sends "your
+  shift has started" (shift start, once per employee and shift date) and
+  "time to check in for overtime" (accepted window start, once per request) to
+  employees who have not checked in and, for shifts, are not on approved leave.
+  Each is recorded once in `scheduled_reminders/{kind_uid_key}`; a start is
+  announced up to 15 minutes late so a skipped run loses nothing.
+- **Overdue.** `sweepAttendanceSessions` (every 5 minutes) sets
   `checkoutStatus: overdue` and `reviewStatus: needsReview` on sessions past
   `checkoutOverdueAt`. The session stays open: the employee may still be
   working. A later check-out is recorded as it happened and marked

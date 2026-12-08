@@ -32,7 +32,7 @@ extension AttendanceStatusPresentation on AttendanceStatus {
     AttendanceStatus.notCheckedIn => 'Check In Now',
     AttendanceStatus.checkedIn => 'Start Break',
     AttendanceStatus.onBreak => 'Resume Shift',
-    AttendanceStatus.checkedOut => 'Check In At Another Branch',
+    AttendanceStatus.checkedOut => 'Check In Again',
   };
 
   IconData get heroActionIcon => switch (this) {

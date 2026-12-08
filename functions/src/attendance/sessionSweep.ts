@@ -2,6 +2,7 @@ import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { ENTRIES, SESSION_STATE } from "./attendanceStore";
+import { extendDeadlinesForOvertime, type WindowsFor } from "./overtimeDeadlines";
 import {
   GAP_REASON,
   HEARTBEAT_MINUTES,
@@ -77,11 +78,21 @@ export async function sweepAttendanceSessions(
   firestore: Firestore,
   now: Date,
   listener?: SweepListener,
+  windowsFor?: WindowsFor,
 ): Promise<SweepResult> {
   const states = firestore.collection(SESSION_STATE);
   const nowStamp = Timestamp.fromDate(now);
   let flaggedLimit = 0;
   let flaggedOverdue = 0;
+  // Overtime accepted after check-in moves the times about to act, so this
+  // runs before they do.
+  if (windowsFor) {
+    try {
+      await extendDeadlinesForOvertime(firestore, now, windowsFor);
+    } catch (error) {
+      logger.error("Overtime deadline extension failed", { error: String(error) });
+    }
+  }
   const openedGapAlerts = await openSilentGapAlerts(firestore, now, listener);
   const sentReminders = await sendCheckoutReminders(firestore, now, listener);
 

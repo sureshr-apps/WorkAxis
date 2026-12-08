@@ -57,9 +57,22 @@ export function sessionDeadlines(
   window: ShiftWindow | null,
   timing: AttendanceTiming,
 ): SessionDeadlines {
+  return deadlinesFromEnd(checkInAt, window?.endAt ?? null, timing);
+}
+
+/**
+ * The same deadlines from the moment the session is due to end: the shift's
+ * end, extended through any accepted overtime that follows it (see
+ * overtimeCoverage.ts). Without an end only the expiry applies.
+ */
+export function deadlinesFromEnd(
+  checkInAt: Date,
+  endAt: Date | null,
+  timing: AttendanceTiming,
+): SessionDeadlines {
   const expiresAt = new Date(checkInAt.getTime() + timing.maxSessionHours * 60 * MINUTE_MS);
-  if (!window) return { reminderAt: null, overdueAt: null, expiresAt };
-  const end = window.endAt.getTime();
+  if (!endAt) return { reminderAt: null, overdueAt: null, expiresAt };
+  const end = endAt.getTime();
   const capped = (minutes: number) => {
     const at = end + minutes * MINUTE_MS;
     return at < expiresAt.getTime() ? new Date(at) : null;
