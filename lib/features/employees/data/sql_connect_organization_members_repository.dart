@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:workaxis/core/backend/account_callables.dart';
+import 'package:workaxis/core/backend/optional_read.dart';
 import 'package:workaxis/core/errors/app_exceptions.dart';
 import 'package:workaxis/core/errors/backend_error_mapper.dart';
 import 'package:workaxis/core/errors/validation_exception.dart';
@@ -535,13 +536,16 @@ class SqlConnectOrganizationMembersRepository
 
   /// Sensitive HR data (salary, Aadhaar). The employee, their Org Admin, and
   /// the active Branch Manager for an assigned employee branch may read it.
+  ///
+  /// A denied read counts as "no private details": it is optional enrichment,
+  /// and one member's failure must not fail the whole list.
   Future<Map<String, dynamic>?> _readPrivate(
     FirebaseFirestore db,
     String uid,
-  ) async {
+  ) => readOrNullIfDenied(() async {
     final snap = await db.collection('employee_private').doc(uid).get();
     return snap.exists ? snap.data() : null;
-  }
+  }, what: 'Private member details');
 
   OrganizationMember _applyPrivateData(
     OrganizationMember member,

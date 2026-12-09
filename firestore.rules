@@ -111,6 +111,16 @@ service cloud.firestore {
         sharesManagedBranch(employeeProfile.get('branchIds', []));
     }
 
+    // The caller could read this member's users/{uid} profile: the Org Admin of
+    // its organization, or the Branch Manager sharing one of its branches. Used
+    // to answer reads of a member's optional documents when they do not exist,
+    // scoped like the document itself so absence is not revealed across orgs.
+    function canReadProfileOf(userId) {
+      return isOrgAdminOf(
+        get(/databases/$(database)/documents/users/$(userId)).data.get('organizationId', '')
+      ) || isBranchManagerOfEmployee(claimOrg(), userId);
+    }
+
     // Org Admin of the org, or Branch Manager of the branch.
     function canManageBranchData(orgId, branchId) {
       return isOrgAdminOf(orgId) || isBranchManagerOf(orgId, branchId);
@@ -197,10 +207,15 @@ service cloud.firestore {
     // 2b. Employee private HR data (salary, Aadhaar). Written only by
     //     trusted functions. A Branch Manager may read it only for an employee
     //     assigned to one of their branches in the same organization.
+    //     The doc exists only when Aadhaar details were entered, so a read of
+    //     a missing doc by someone who could read the member's profile must
+    //     succeed (and return nothing): without that, one member lacking it
+    //     fails every list read.
     // ---------------------------------------------------------------
     match /employee_private/{userId} {
       allow get: if isActive() && (
         request.auth.uid == userId ||
+        (resource == null && canReadProfileOf(userId)) ||
         isOrgAdminOf(resource.data.get('organizationId', '')) ||
         isBranchManagerOfEmployee(
           resource.data.get('organizationId', ''), userId

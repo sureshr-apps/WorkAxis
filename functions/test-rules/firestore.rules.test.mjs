@@ -147,6 +147,34 @@ describe("employee_private", () => {
     await assertFails(getDoc(doc(db("emp"), "employee_private/emp2")));
   });
 
+  // A member without Aadhaar details has no document. The directory reads one
+  // per member, so a missing document must not fail the whole list.
+  it("answers a read of a missing document for those who could read the profile", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), "employee_private/emp"));
+    });
+    const missing = (who) => getDoc(doc(db(who), "employee_private/emp"));
+
+    const snap = await assertSucceeds(missing("orgAdmin"));
+    assert.equal(snap.exists(), false);
+    await assertSucceeds(missing("bm"));
+    await assertSucceeds(missing("emp"));
+  });
+
+  it("does not reveal a missing document to others", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), "employee_private/emp"));
+      await deleteDoc(doc(ctx.firestore(), "employee_private/emp2"));
+    });
+    for (const who of ["owner", "padmin", "orgAdmin2", "suspendedAdmin"]) {
+      await assertFails(getDoc(doc(db(who), "employee_private/emp")));
+    }
+    // Out-of-branch manager, another employee and anonymous callers.
+    await assertFails(getDoc(doc(db("bm"), "employee_private/emp2")));
+    await assertFails(getDoc(doc(db("emp"), "employee_private/emp2")));
+    await assertFails(getDoc(doc(anon(), "employee_private/emp")));
+  });
+
   it("denies listing and every client write", async () => {
     await assertFails(getDocs(collection(db("orgAdmin"), "employee_private")));
     for (const who of ["owner", "orgAdmin", "bm", "emp"]) {
