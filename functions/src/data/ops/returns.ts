@@ -33,6 +33,7 @@ const MY_RETURN_COLS = returnCols("r", [
   "productTitle",
   "quantity",
   "unit",
+  "unitPrice",
   "billImageUrl",
   "remarks",
   "reviewerNotes",
@@ -74,6 +75,8 @@ interface NewReturn {
   productTitle?: string;
   quantity?: number;
   unit?: string;
+  /** Price per unit in INR; optional. */
+  unitPrice?: number;
   billImageUrl?: string;
   remarks?: string;
   billNumber?: string;
@@ -96,6 +99,7 @@ async function insertReturn(db: SqlExecutor, actor: Actor, r: NewReturn) {
     ["product_title", r.productTitle],
     ["quantity", r.quantity],
     ["unit", r.unit],
+    ["unit_price", r.unitPrice],
     ["invoice_number", r.invoiceNumber],
     ["status", "pending"],
     ["return_reason", r.returnReason],
@@ -187,6 +191,7 @@ async function updateReturnRecord(
   const productTitle = reqString(vars, "productTitle", 1, 200);
   const quantity = reqNumber(vars, "quantity", Number.MIN_VALUE, 1e9);
   const unit = reqString(vars, "unit", 1, 32);
+  const unitPrice = optUnitPrice(vars);
   const invoiceNumber = reqString(vars, "invoiceNumber", 1, 100);
   const returnReason = reqString(vars, "returnReason", 1, 1000);
   const billImageUrl = optText(vars, "billImageUrl", 2048);
@@ -237,7 +242,8 @@ async function updateReturnRecord(
               invoice_number = $5,
               return_reason = $6,
               bill_image_url = $7,
-              remarks = $8
+              remarks = $8,
+              unit_price = $11
         WHERE id = $1 AND organization_id = $9 AND branch_id = $10
           AND status = 'pending'
         RETURNING id`,
@@ -252,6 +258,7 @@ async function updateReturnRecord(
         remarks ?? null,
         organizationId,
         existing.branchId,
+        unitPrice ?? null,
       ],
     );
     if (!rows[0]) throw denied("Return not found, already reviewed, or access denied.");
@@ -289,9 +296,16 @@ function returnLine(vars: Row) {
     productTitle: reqString(vars, "productTitle", 1, 200),
     quantity: reqNumber(vars, "quantity", Number.MIN_VALUE, 1e9),
     unit: reqString(vars, "unit", 1, 32),
+    unitPrice: optUnitPrice(vars),
     returnReason: reqString(vars, "returnReason", 1, 1000),
     remarks: optText(vars, "remarks", 2000),
   };
+}
+
+/** Optional price per unit (INR); omitted or null means "not given". */
+function optUnitPrice(vars: Row): number | undefined {
+  if (vars.unitPrice === undefined || vars.unitPrice === null) return undefined;
+  return reqNumber(vars, "unitPrice", 0, 1e9);
 }
 
 function batchLines(vars: Row): Row[] {

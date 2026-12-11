@@ -14,12 +14,16 @@ import 'package:workaxis/shared/widgets/dashboard_surface_card.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/employees/domain/models/family_member.dart';
+import 'package:workaxis/features/employees/domain/models/member_document.dart';
 import 'package:workaxis/features/employees/domain/models/member_field.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
 import 'package:workaxis/features/employees/domain/policies/member_form_values.dart';
 import 'package:workaxis/features/employees/domain/policies/organization_member_policy.dart';
 import 'package:workaxis/features/employees/presentation/screens/widgets/employee_demographics_section.dart';
+import 'package:workaxis/features/employees/presentation/screens/widgets/employee_documents_section.dart';
 import 'package:workaxis/features/employees/presentation/screens/widgets/employee_employment_section.dart';
+import 'package:workaxis/features/employees/presentation/screens/widgets/employee_family_section.dart';
 import 'package:workaxis/features/employees/presentation/screens/widgets/employee_id_input.dart';
 import 'package:workaxis/features/employees/presentation/screens/widgets/employee_photo_picker.dart';
 import 'package:workaxis/features/employees/presentation/screens/widgets/member_form_feedback.dart';
@@ -47,6 +51,8 @@ import 'package:workaxis/features/employees/presentation/screens/widgets/work_ho
 /// 13. Salary
 /// 14. Status
 /// 15. Shift details (daily work hours & shift window)
+/// 16. Additional documents (optional, several)
+/// 17. Family details (optional)
 /// Asset assignments are managed from the Assets workspace.
 class OrganizationMemberEditorScreen extends StatefulWidget {
   const OrganizationMemberEditorScreen({
@@ -103,6 +109,10 @@ class _OrganizationMemberEditorScreenState
   String? _profilePhotoPath;
   DateTime? _dateOfBirth;
   String? _gender;
+
+  // Optional extras, kept current by their sections.
+  List<MemberDocument> _documents = const [];
+  List<FamilyMember> _familyMembers = const [];
 
   // Employment & Terms
   late final TextEditingController _designation;
@@ -168,6 +178,8 @@ class _OrganizationMemberEditorScreenState
     _address = TextEditingController(text: member?.address ?? '');
     _aadhaarPhotoPath = member?.aadhaarPhotoUrl;
     _profilePhotoPath = member?.profilePhotoUrl;
+    _documents = member?.documents ?? const [];
+    _familyMembers = member?.familyMembers ?? const [];
     _dateOfBirth = member?.dateOfBirth;
     _gender = switch (member?.gender) {
       'Male' => 'Male',
@@ -431,6 +443,30 @@ class _OrganizationMemberEditorScreenState
 
         const Divider(height: 32),
 
+        // 4b. Additional identity/HR documents (optional)
+        feedback.anchor(
+          MemberField.documents,
+          EmployeeDocumentsSection(
+            initial: _documents,
+            onChanged: (documents) => _documents = documents,
+            errorText: feedback.errorFor(MemberField.documents),
+          ),
+        ),
+
+        const Divider(height: 32),
+
+        // 4c. Family details (optional)
+        feedback.anchor(
+          MemberField.familyMembers,
+          EmployeeFamilySection(
+            initial: _familyMembers,
+            onChanged: (members) => _familyMembers = members,
+            errorText: feedback.errorFor(MemberField.familyMembers),
+          ),
+        ),
+
+        const Divider(height: 32),
+
         // 5. Employment & Compensation Terms
         EmployeeEmploymentSection(
           designationController: _designation,
@@ -663,6 +699,8 @@ class _OrganizationMemberEditorScreenState
         workHoursText: _workHours.text,
         shiftHours: _shiftHours.text,
         branchIds: _branches,
+        documents: _documents,
+        familyMembers: _familyMembers,
       ),
       isCreation: !_editing,
       actorIsBranchManager: _isBranchManager,
@@ -730,6 +768,8 @@ class _OrganizationMemberEditorScreenState
       // Preserve legacy free-text data without treating it as the source of
       // truth for asset assignments.
       assetDetails: widget.member?.assetDetails,
+      documents: _documents,
+      familyMembers: _familyMembers,
     );
 
     setState(() {

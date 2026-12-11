@@ -7,6 +7,7 @@ import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/domain/models/member_field.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
 import 'package:workaxis/features/employees/domain/policies/member_form_values.dart';
+import 'package:workaxis/features/employees/domain/policies/member_supplementary_validator.dart';
 
 /// Business rules for managing customer-organization accounts. Used by both
 /// the mock and the production repository, so they cannot drift apart.
@@ -174,6 +175,15 @@ class OrganizationMemberPolicy {
       }
     }
 
+    final documentsError = MemberSupplementaryValidator.documents(
+      values.documents,
+    );
+    if (documentsError != null) found[MemberField.documents] = documentsError;
+    final familyError = MemberSupplementaryValidator.familyMembers(
+      values.familyMembers,
+    );
+    if (familyError != null) found[MemberField.familyMembers] = familyError;
+
     final hours = double.tryParse(values.workHoursText.trim());
     if (hours == null || hours < 0.5 || hours > 24) {
       found[MemberField.dailyWorkHours] =
@@ -304,6 +314,8 @@ class OrganizationMemberPolicy {
         clearRelievingDate: draft.relievingDate == null,
         salary: draft.salary,
         assetDetails: draft.assetDetails,
+        documents: draft.documents,
+        familyMembers: draft.familyMembers,
       ),
       branchIds: branchIds,
       status: existing.status,
@@ -466,6 +478,14 @@ class OrganizationMemberPolicy {
     if (member.salary != null && member.salary! < 0) {
       throw ValidationException('Salary cannot be negative.');
     }
+    final documentsError = MemberSupplementaryValidator.documents(
+      member.documents,
+    );
+    if (documentsError != null) throw ValidationException(documentsError);
+    final familyError = MemberSupplementaryValidator.familyMembers(
+      member.familyMembers,
+    );
+    if (familyError != null) throw ValidationException(familyError);
     final phone = ContactValidators.normalizePhone(member.phone);
     return OrganizationMember(
       id: member.id,
@@ -493,6 +513,12 @@ class OrganizationMemberPolicy {
       relievingDate: member.relievingDate,
       salary: member.salary,
       assetDetails: _blankToNull(member.assetDetails),
+      documents: MemberSupplementaryValidator.normalizedDocuments(
+        member.documents,
+      ),
+      familyMembers: MemberSupplementaryValidator.normalizedFamilyMembers(
+        member.familyMembers,
+      ),
     );
   }
 }

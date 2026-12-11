@@ -168,6 +168,7 @@ class MockReturnsRepository implements ReturnsRepository {
         reason: line.reason,
         quantity: line.quantity,
         unit: line.unit,
+        unitPrice: line.unitPrice,
         billNumber: input.billNumber,
         invoiceNumber: input.invoiceNumber,
         returnDate: input.returnDate ?? _now(),

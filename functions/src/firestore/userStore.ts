@@ -23,7 +23,12 @@ export const usersCol = () => getFirestore().collection("users");
 export const employeePrivateCol = () => getFirestore().collection("employee_private");
 
 /** Profile keys that must never live on the manager-readable users/{uid} doc. */
-const PRIVATE_KEYS = ["aadhaarNumber", "aadhaarPhotoUrl"] as const;
+const PRIVATE_KEYS = [
+  "aadhaarNumber",
+  "aadhaarPhotoUrl",
+  "documents",
+  "familyMembers",
+] as const;
 
 /**
  * Firestore patch for the sensitive HR fields: a value sets, `null` deletes the

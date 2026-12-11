@@ -2,6 +2,8 @@ import 'package:workaxis/core/backend/callable_functions.dart';
 import 'package:workaxis/core/errors/app_exceptions.dart';
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/employees/domain/models/family_member.dart';
+import 'package:workaxis/features/employees/domain/models/member_document.dart';
 
 /// Result of `provisionUser`.
 class ProvisionedAccount {
@@ -39,6 +41,8 @@ enum ClearableProfileField {
   relievingDate,
   salary,
   assetDetails,
+  documents,
+  familyMembers,
 }
 
 /// Typed wrapper over the account-management callables
@@ -78,6 +82,8 @@ class AccountCallables {
     DateTime? relievingDate,
     double? salary,
     String? assetDetails,
+    List<MemberDocument> documents = const [],
+    List<FamilyMember> familyMembers = const [],
   }) async {
     final response = await _functions.call('provisionUser', {
       'requestId': requestId,
@@ -104,6 +110,10 @@ class AccountCallables {
       'relievingDate': ?relievingDate?.toIso8601String().split('T').first,
       'salary': ?salary,
       'assetDetails': ?assetDetails,
+      if (documents.isNotEmpty)
+        'documents': [for (final d in documents) d.toJson()],
+      if (familyMembers.isNotEmpty)
+        'familyMembers': [for (final m in familyMembers) m.toJson()],
     });
     final uid = response['uid'];
     final memberId = response['memberId'];
@@ -145,6 +155,8 @@ class AccountCallables {
     DateTime? relievingDate,
     double? salary,
     String? assetDetails,
+    List<MemberDocument>? documents,
+    List<FamilyMember>? familyMembers,
     Set<ClearableProfileField> clear = const {},
   }) async {
     final payload = <String, dynamic>{
@@ -171,6 +183,11 @@ class AccountCallables {
       'relievingDate': ?relievingDate?.toIso8601String().split('T').first,
       'salary': ?salary,
       'assetDetails': ?assetDetails,
+      // A list always replaces the stored one; clearing goes through [clear].
+      if (documents != null && documents.isNotEmpty)
+        'documents': [for (final d in documents) d.toJson()],
+      if (familyMembers != null && familyMembers.isNotEmpty)
+        'familyMembers': [for (final m in familyMembers) m.toJson()],
     };
     for (final field in clear) {
       assert(

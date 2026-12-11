@@ -1,5 +1,5 @@
 import { denied, invalid } from "../errors";
-import { optString } from "./input";
+import { optString, reqEnum, reqString } from "./input";
 import { parseWeeklyDaysOff } from "./weeklyDaysOff";
 
 type Bag = Record<string, unknown>;
@@ -11,6 +11,37 @@ type Bag = Record<string, unknown>;
  * clear the stored value. `dailyWorkHours`, `shiftHours` and `employeeCode`
  * can never be cleared (null is rejected). On creation nulls mean "not given".
  */
+/** Kinds of identity/HR document that may accompany Aadhaar. */
+export const EMPLOYEE_DOCUMENT_TYPES = [
+  "pan",
+  "passport",
+  "drivingLicence",
+  "voterId",
+  "bankPassbook",
+  "educationCertificate",
+  "other",
+] as const;
+export type EmployeeDocumentType = (typeof EMPLOYEE_DOCUMENT_TYPES)[number];
+
+/** Most extra documents / family members stored on one employee. */
+export const MAX_EMPLOYEE_DOCUMENTS = 10;
+export const MAX_FAMILY_MEMBERS = 20;
+
+/** An uploaded document (a Storage reference), besides the Aadhaar card. */
+export interface EmployeeDocument {
+  type: EmployeeDocumentType;
+  /** Optional label, mainly for `other`. */
+  name?: string;
+  url: string;
+}
+
+/** A relative recorded for HR purposes; entirely optional on an employee. */
+export interface FamilyMember {
+  name: string;
+  relationship: string;
+  phone?: string;
+}
+
 export interface EmployeeProfileExtras {
   dailyWorkHours?: number;
   shiftHours?: string;
@@ -27,6 +58,9 @@ export interface EmployeeProfileExtras {
   relievingDate?: string | null;
   salary?: number | null;
   assetDetails?: string | null;
+  /** Whole-list value: a list replaces the stored one, `null` clears it. */
+  documents?: EmployeeDocument[] | null;
+  familyMembers?: FamilyMember[] | null;
 }
 
 /** Extras with every clear (`null`) dropped, for creation where nothing exists to clear. */
@@ -133,6 +167,39 @@ function neverNull(bag: Bag, key: string): void {
   if (bag[key] === null) throw invalid(`${key} cannot be cleared.`);
 }
 
+function asObjectList(bag: Bag, key: string, max: number): Bag[] | undefined {
+  const v = bag[key];
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > max) {
+    throw invalid(`${key} must be a list of at most ${max} entries.`);
+  }
+  return v.map((entry) => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw invalid(`Each ${key} entry must be an object.`);
+    }
+    return entry as Bag;
+  });
+}
+
+function parseDocuments(bag: Bag): EmployeeDocument[] | undefined {
+  return asObjectList(bag, "documents", MAX_EMPLOYEE_DOCUMENTS)?.map((entry) => {
+    const type = reqEnum(entry, "type", EMPLOYEE_DOCUMENT_TYPES);
+    const name = optString(entry, "name", 1, 100);
+    return { type, ...(name === undefined ? {} : { name }), url: reqString(entry, "url", 1, 1000) };
+  });
+}
+
+function parseFamilyMembers(bag: Bag): FamilyMember[] | undefined {
+  return asObjectList(bag, "familyMembers", MAX_FAMILY_MEMBERS)?.map((entry) => {
+    const phone = optString(entry, "phone", 7, 30);
+    return {
+      name: reqString(entry, "name", 1, 100),
+      relationship: reqString(entry, "relationship", 1, 50),
+      ...(phone === undefined ? {} : { phone }),
+    };
+  });
+}
+
 /**
  * Parses and validates the optional employee profile fields. Call this
  * before any write so bad input is rejected instead of being dropped after the
@@ -166,5 +233,7 @@ export function parseEmployeeExtras(bag: Bag): EmployeeProfileExtras {
     relievingDate,
     salary: clearable(bag, "salary", () => optNumber(bag, "salary", 0, MAX_SALARY)),
     assetDetails: clearable(bag, "assetDetails", () => optString(bag, "assetDetails", 1, 1000)),
+    documents: clearable(bag, "documents", () => parseDocuments(bag)),
+    familyMembers: clearable(bag, "familyMembers", () => parseFamilyMembers(bag)),
   };
 }

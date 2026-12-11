@@ -1,4 +1,6 @@
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/employees/domain/models/family_member.dart';
+import 'package:workaxis/features/employees/domain/models/member_document.dart';
 
 /// Raw, unparsed values of the account editor form, as typed by the user.
 ///
@@ -19,6 +21,8 @@ class MemberFormValues {
     this.workHoursText = '',
     this.shiftHours = '',
     this.branchIds = const {},
+    this.documents = const [],
+    this.familyMembers = const [],
   });
 
   final UserRole role;
@@ -34,4 +38,6 @@ class MemberFormValues {
   final String workHoursText;
   final String shiftHours;
   final Set<String> branchIds;
+  final List<MemberDocument> documents;
+  final List<FamilyMember> familyMembers;
 }

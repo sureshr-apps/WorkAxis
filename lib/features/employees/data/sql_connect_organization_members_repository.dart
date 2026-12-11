@@ -14,6 +14,8 @@ import 'package:workaxis/features/access/domain/models/user_access_context.dart'
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/data/organization_members_remote_data_source.dart';
+import 'package:workaxis/features/employees/domain/models/family_member.dart';
+import 'package:workaxis/features/employees/domain/models/member_document.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
 import 'package:workaxis/features/employees/domain/policies/organization_member_policy.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
@@ -175,7 +177,23 @@ class SqlConnectOrganizationMembersRepository
       organizationId: orgId,
       kind: AttachmentKind.aadhaarDocument,
     );
-    return member.copyWith(profilePhotoUrl: profile, aadhaarPhotoUrl: aadhaar);
+    final documents = [
+      for (final document in member.documents)
+        document.copyWith(
+          url:
+              await uploader.ensureStored(
+                document.url,
+                organizationId: orgId,
+                kind: AttachmentKind.aadhaarDocument,
+              ) ??
+              document.url,
+        ),
+    ];
+    return member.copyWith(
+      profilePhotoUrl: profile,
+      aadhaarPhotoUrl: aadhaar,
+      documents: documents,
+    );
   }
 
   @override
@@ -302,6 +320,8 @@ class SqlConnectOrganizationMembersRepository
       relievingDate: prepared.relievingDate,
       salary: prepared.salary,
       assetDetails: prepared.assetDetails,
+      documents: prepared.documents,
+      familyMembers: prepared.familyMembers,
     );
     _pendingRequestIds.remove(key);
     return prepared.copyWith(
@@ -377,6 +397,12 @@ class SqlConnectOrganizationMembersRepository
       assetDetails: next.assetDetails != existing.assetDetails
           ? next.assetDetails
           : null,
+      documents: _sameItems(next.documents, existing.documents)
+          ? null
+          : next.documents,
+      familyMembers: _sameItems(next.familyMembers, existing.familyMembers)
+          ? null
+          : next.familyMembers,
     );
     if (draft.status != existing.status) {
       OrganizationMemberPolicy.assertCanChangeStatus(
@@ -421,8 +447,16 @@ class SqlConnectOrganizationMembersRepository
         ClearableProfileField.salary,
       if (had(existing.assetDetails) && next.assetDetails == null)
         ClearableProfileField.assetDetails,
+      if (existing.documents.isNotEmpty && next.documents.isEmpty)
+        ClearableProfileField.documents,
+      if (existing.familyMembers.isNotEmpty && next.familyMembers.isEmpty)
+        ClearableProfileField.familyMembers,
     };
   }
+
+  static bool _sameItems<T>(List<T> a, List<T> b) =>
+      a.length == b.length &&
+      Iterable<int>.generate(a.length).every((i) => a[i] == b[i]);
 
   Future<OrganizationMember> _loadExisting(
     UserAccessContext access,
@@ -554,8 +588,16 @@ class SqlConnectOrganizationMembersRepository
     return member.copyWith(
       aadhaarNumber: data['aadhaarNumber'] as String?,
       aadhaarPhotoUrl: data['aadhaarPhotoUrl'] as String?,
+      documents: _list(data['documents'], MemberDocument.fromJson),
+      familyMembers: _list(data['familyMembers'], FamilyMember.fromJson),
     );
   }
+
+  /// Entries that do not parse are skipped, so one bad row never hides the rest.
+  static List<T> _list<T>(Object? raw, T? Function(Object?) parse) => [
+    if (raw is List)
+      for (final entry in raw) ?parse(entry),
+  ];
 
   OrganizationMember _applyProfileData(
     OrganizationMember member,

@@ -1,5 +1,7 @@
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/employees/domain/models/family_member.dart';
+import 'package:workaxis/features/employees/domain/models/member_document.dart';
 import 'package:workaxis/features/employees/domain/models/member_field.dart';
 
 class OrganizationMember {
@@ -30,6 +32,8 @@ class OrganizationMember {
     this.relievingDate,
     this.salary,
     this.assetDetails,
+    this.documents = const [],
+    this.familyMembers = const [],
   });
 
   /// SQL member id (assigned by the server).
@@ -90,6 +94,14 @@ class OrganizationMember {
   /// assignments are stored by the Assets feature.
   final String? assetDetails;
 
+  /// Extra identity/HR documents besides Aadhaar. Empty when none, or when the
+  /// viewer may not read private HR data.
+  final List<MemberDocument> documents;
+
+  /// Optional family details. Empty when none, or when the viewer may not read
+  /// private HR data.
+  final List<FamilyMember> familyMembers;
+
   String get initials {
     final parts = fullName.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty || parts.first.isEmpty) return 'U';
@@ -128,6 +140,8 @@ class OrganizationMember {
     bool clearRelievingDate = false,
     double? salary,
     String? assetDetails,
+    List<MemberDocument>? documents,
+    List<FamilyMember>? familyMembers,
     Set<MemberField> clear = const {},
   }) => OrganizationMember(
     id: id ?? this.id,
@@ -177,5 +191,7 @@ class OrganizationMember {
     assetDetails: clear.contains(MemberField.assetDetails)
         ? null
         : assetDetails ?? this.assetDetails,
+    documents: documents ?? this.documents,
+    familyMembers: familyMembers ?? this.familyMembers,
   );
 }

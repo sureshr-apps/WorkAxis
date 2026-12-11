@@ -83,13 +83,13 @@ Errors are `HttpsError` codes; internal details are never returned:
 
 #### Optional employee profile fields: omit vs null
 
-`updateUserAccount` treats the optional profile fields (`aadhaarNumber`, `aadhaarPhotoUrl`, `dateOfBirth`, `gender`, `address`, `profilePhotoUrl`, `designation`, `joiningDate`, `relievingDate`, `salary`, `assetDetails`) as a patch:
+`updateUserAccount` treats the optional profile fields (`aadhaarNumber`, `aadhaarPhotoUrl`, `dateOfBirth`, `gender`, `address`, `profilePhotoUrl`, `designation`, `joiningDate`, `relievingDate`, `salary`, `assetDetails`, `documents`, `familyMembers`) as a patch:
 
 - key **omitted** (or an empty string): unchanged;
 - explicit **`null`**: clear the stored value (`FieldValue.delete()`; `salary`, `aadhaarNumber` and `aadhaarPhotoUrl` are removed from `employee_private/{uid}`, the rest from `users/{uid}`);
 - a value: set it (validated as before).
 
-`dailyWorkHours`, `shiftHours` and `employeeCode` can never be cleared (`null` is rejected with `invalid-argument`). Clearing an employment-control field counts as editing it, so `assertNoSelfEmploymentEdit` denies it on one's own account. The client sends `null` only for a field the user emptied whose stored value was known and non-empty; private values outside a Branch Manager's active branch scope remain unknown and are never cleared. `provisionUser` ignores `null`. It also rejects creating an `employee` without `aadhaarNumber`, `aadhaarPhotoUrl`, `designation`, `salary`, `dailyWorkHours` and `shiftHours` (same rule as `OrganizationMemberPolicy.requiredFields`). `weeklyDaysOff` is optional and defaults to an empty list; the legacy `weeklyDayOff` scalar is accepted for older clients.
+`dailyWorkHours`, `shiftHours` and `employeeCode` can never be cleared (`null` is rejected with `invalid-argument`). Clearing an employment-control field counts as editing it, so `assertNoSelfEmploymentEdit` denies it on one's own account. The client sends `null` only for a field the user emptied whose stored value was known and non-empty; private values outside a Branch Manager's active branch scope remain unknown and are never cleared. `provisionUser` ignores `null`. It also rejects creating an `employee` without `aadhaarNumber`, `aadhaarPhotoUrl`, `designation`, `salary`, `dailyWorkHours` and `shiftHours` (same rule as `OrganizationMemberPolicy.requiredFields`). `weeklyDaysOff` is optional and defaults to an empty list; the legacy `weeklyDayOff` scalar is accepted for older clients. `documents` (up to 10 of `{type, name?, url}`; `type` is `pan`, `passport`, `drivingLicence`, `voterId`, `bankPassbook`, `educationCertificate` or `other`, `url` a Storage reference) and `familyMembers` (up to 20 of `{name, relationship, phone?}`) are optional on creation and always whole-list values: a list replaces the stored one and `null` clears it. Both live in `employee_private/{uid}` next to the Aadhaar fields, so they are readable only by the Org Admin, an assigned Branch Manager and the employee.
 
 Authorization matrix (`functions/src/auth/authorization.ts`, unit-tested):
 
@@ -260,10 +260,10 @@ as before.
 | `ListMyReturns` | Any signed-in member (own submissions) | `limit`, `offset`, optional `status`, `query` | `returnRecords`, `total` |
 | `GetReturnStatusCounts` | Same scopes as the lists | `scope` (`mine`; `branch` + `branchId`, optional `submitter`; `organization` + `orgId`, optional `branchId`) | `counts` = `{pending, approved, rejected}` (ignores status and search) |
 | `GetReturnById` | Its submitter; Org Admin of its org; BM assigned to its branch | `id` | `returnRecord` (with `branch`), or null when out of scope |
-| `SubmitReturn` | Employee, BM (own active branch) | `branchId`, `productTitle`, `quantity`, `unit`, `invoiceNumber`, `returnReason`, optional `billNumber`, `returnDate` (`YYYY-MM-DD` business date, not after today in Asia/Kolkata; defaults to today), `billImageUrl`, `remarks` | `returnRecord_insert` |
-| `SubmitReturnBatch` | Employee, BM (own active branch) | `branchId`, `invoiceNumber`, optional `billNumber`, `returnDate`, `billImageUrl`, and `items` (1–50 of `productTitle`, `quantity`, `unit`, `returnReason`, optional `remarks`). All lines are saved in one transaction, or none. | `returnRecord_inserts` (ids in line order) |
+| `SubmitReturn` | Employee, BM (own active branch) | `branchId`, `productTitle`, `quantity`, `unit`, `invoiceNumber`, `returnReason`, optional `billNumber`, `returnDate` (`YYYY-MM-DD` business date, not after today in Asia/Kolkata; defaults to today), `unitPrice` (INR per unit, ≥ 0), `billImageUrl`, `remarks` | `returnRecord_insert` |
+| `SubmitReturnBatch` | Employee, BM (own active branch) | `branchId`, `invoiceNumber`, optional `billNumber`, `returnDate`, `billImageUrl`, and `items` (1–50 of `productTitle`, `quantity`, `unit`, `returnReason`, optional `unitPrice`, `remarks`). All lines are saved in one transaction, or none. | `returnRecord_inserts` (ids in line order) |
 | `CreateReturnRecord` | Employee, BM (legacy; client-supplied id) | `id`, `orgId`, `branchId`, `employeeId`, `customerName`, `amount`, `invoiceNumber`, `returnReason` | `returnRecord_insert` |
-| `UpdateReturnRecord` | Employee or BM who filed it; pending only | `id`, `productTitle`, `quantity`, `unit`, `invoiceNumber`, `returnReason`, `billImageUrl`, `remarks` | `returnRecord_update` |
+| `UpdateReturnRecord` | Employee or BM who filed it; pending only | `id`, `productTitle`, `quantity`, `unit`, `invoiceNumber`, `returnReason`, `unitPrice` (omitted clears it), `billImageUrl`, `remarks` | `returnRecord_update` |
 | `UpdateReturnRecordReview` | Org Admin of its org; another BM assigned to the branch (pending only) | `id`, `status` (approved/rejected), `reviewerNotes` | `returnRecord_update` |
 | `UpdateReturnRecordStatus` | Same as review (legacy, no notes) | `id`, `status` | `returnRecord_update` |
 

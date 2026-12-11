@@ -109,6 +109,9 @@ class ReturnItem {
   final ReturnReason reason;
   final double quantity;
   final String unit;
+
+  /// Optional price per unit in INR; null for returns saved without one.
+  final double? unitPrice;
   final ReturnStatus status;
   final String? billImageUrl;
   final String? remarks;
@@ -131,6 +134,7 @@ class ReturnItem {
     required this.reason,
     required this.quantity,
     required this.unit,
+    this.unitPrice,
     required this.status,
     this.billImageUrl,
     this.remarks,
@@ -143,6 +147,9 @@ class ReturnItem {
   /// carry a separate submitter UID, so fall back to the legacy employee ID.
   bool wasSubmittedBy(String uid) =>
       submittedByUid == uid || (submittedByUid == null && employeeId == uid);
+
+  /// Quantity x unit price, or null when no price was entered.
+  double? get totalPrice => unitPrice == null ? null : unitPrice! * quantity;
 
   ReturnItem copyWith({
     String? id,
@@ -159,6 +166,8 @@ class ReturnItem {
     ReturnReason? reason,
     double? quantity,
     String? unit,
+    double? unitPrice,
+    bool clearUnitPrice = false,
     ReturnStatus? status,
     String? billImageUrl,
     bool clearBillImageUrl = false,
@@ -183,6 +192,7 @@ class ReturnItem {
       reason: reason ?? this.reason,
       quantity: quantity ?? this.quantity,
       unit: unit ?? this.unit,
+      unitPrice: clearUnitPrice ? null : unitPrice ?? this.unitPrice,
       status: status ?? this.status,
       billImageUrl: clearBillImageUrl
           ? null
@@ -204,6 +214,7 @@ class CreateReturnInput {
   final String productTitle;
   final double quantity;
   final String unit;
+  final double? unitPrice;
   final ReturnReason reason;
   final String? billImageUrl;
   final String? remarks;
@@ -217,6 +228,7 @@ class CreateReturnInput {
     required this.productTitle,
     required this.quantity,
     this.unit = 'units',
+    this.unitPrice,
     required this.reason,
     this.billImageUrl,
     this.remarks,
@@ -235,6 +247,7 @@ class CreateReturnInput {
         productTitle: productTitle,
         quantity: quantity,
         unit: unit,
+        unitPrice: unitPrice,
         reason: reason,
         remarks: remarks,
       ),
@@ -246,6 +259,7 @@ class ReturnLineItemInput {
   final String productTitle;
   final double quantity;
   final String unit;
+  final double? unitPrice;
   final ReturnReason reason;
   final String? remarks;
 
@@ -253,6 +267,7 @@ class ReturnLineItemInput {
     required this.productTitle,
     required this.quantity,
     this.unit = 'units',
+    this.unitPrice,
     required this.reason,
     this.remarks,
   });
@@ -296,6 +311,7 @@ class CreateReturnBatchInput {
         productTitle: item.productTitle,
         quantity: item.quantity,
         unit: item.unit,
+        unitPrice: item.unitPrice,
         reason: item.reason,
         billImageUrl: billImageUrl,
         remarks: combinedRemarks.isEmpty ? null : combinedRemarks,

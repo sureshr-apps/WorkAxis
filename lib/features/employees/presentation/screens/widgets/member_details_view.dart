@@ -110,6 +110,16 @@ class MemberDetailsView extends StatelessWidget {
           ),
         if (member.address != null && member.address!.isNotEmpty)
           _Detail(label: 'Address', value: member.address!),
+        for (final document in member.documents)
+          _Detail(label: document.displayName, value: 'Attached document'),
+        for (final relative in member.familyMembers)
+          _Detail(
+            label: relative.relationship,
+            value: [
+              relative.name,
+              if (relative.phone != null) relative.phone!,
+            ].join(' · '),
+          ),
 
         if (member.joiningDate != null)
           _Detail(

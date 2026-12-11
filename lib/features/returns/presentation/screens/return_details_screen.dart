@@ -311,6 +311,18 @@ class _ProductBlock extends StatelessWidget {
                 label: 'Quantity',
                 value: item.quantityLabel,
               ),
+              if (item.priceLabel != null)
+                _DetailItem(
+                  icon: Icons.currency_rupee_outlined,
+                  label: 'Price per Unit',
+                  value: item.priceLabel!,
+                ),
+              if (item.totalPriceLabel != null)
+                _DetailItem(
+                  icon: Icons.payments_outlined,
+                  label: 'Total Price',
+                  value: item.totalPriceLabel!,
+                ),
               _DetailItem(
                 icon: item.reason.icon,
                 label: 'Return Reason',

@@ -101,7 +101,7 @@ void main() {
   testWidgets('field errors appear inline under their own fields, no banner', (
     tester,
   ) async {
-    setViewport(tester, const Size(1200, 2400));
+    setViewport(tester, const Size(1200, 3200));
     await openEditor(tester, onSave: (d) async => d);
 
     await tester.tap(find.text('Create account'));
@@ -131,7 +131,7 @@ void main() {
   });
 
   testWidgets('typed data survives a failed validation', (tester) async {
-    setViewport(tester, const Size(1200, 2400));
+    setViewport(tester, const Size(1200, 3200));
     await openEditor(tester, onSave: (d) async => d);
     await fillIdentity(tester);
     await tester.enterText(
@@ -179,7 +179,7 @@ void main() {
   });
 
   testWidgets('shows only server failures in the banner', (tester) async {
-    setViewport(tester, const Size(1200, 2400));
+    setViewport(tester, const Size(1200, 3200));
     await openEditor(tester, member: _member, onSave: (_) async => null);
 
     await tester.tap(find.text('Save changes'));
@@ -195,7 +195,7 @@ void main() {
   testWidgets('cannot be left while saving, reports the save once', (
     tester,
   ) async {
-    setViewport(tester, const Size(1200, 2400));
+    setViewport(tester, const Size(1200, 3200));
     final saving = Completer<OrganizationMember?>();
     final outcome = await openEditor(
       tester,
@@ -235,7 +235,7 @@ void main() {
   testWidgets('stays open with data intact when the save fails', (
     tester,
   ) async {
-    setViewport(tester, const Size(1200, 2400));
+    setViewport(tester, const Size(1200, 3200));
     final saving = Completer<OrganizationMember?>();
     await openEditor(tester, member: _member, onSave: (_) => saving.future);
 

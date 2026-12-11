@@ -531,6 +531,24 @@ describe("returns ops", () => {
     assert.ok(insert.params.includes("2024-03-05"));
   });
 
+  it("stores an optional unit price and rejects a negative one", async () => {
+    const db = new FakeDb()
+      .when("from organization_member where auth_uid", [{ id: "mem1", authUid: "e1", fullName: "Eve" }])
+      .when("from branch where id", [{ status: "active", organizationId: "o1" }])
+      .when("insert into return_record", [{ id: "r1" }]);
+    const vars = {
+      branchId: "b1", productTitle: "Shoe", returnReason: "Torn", quantity: 2, unit: "pc", invoiceNumber: "INV1",
+    };
+    await run(db, employee, "SubmitReturn", { ...vars, unitPrice: 120.5 });
+    const insert = db.calls.find((c) => /insert into return_record/i.test(c.sql))!;
+    assert.match(insert.sql, /unit_price/);
+    assert.ok(insert.params.includes(120.5));
+    await assert.rejects(
+      run(new FakeDb(), employee, "SubmitReturn", { ...vars, unitPrice: -1 }),
+      (e: { code?: string }) => e.code === "invalid-argument",
+    );
+  });
+
   it("rejects a return dated after the business day", async () => {
     await assert.rejects(
       run(new FakeDb(), employee, "SubmitReturn", {

@@ -159,6 +159,17 @@ class ReturnLineItemCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
 
+          // Price per unit (Optional)
+          AppTextField(
+            controller: item.priceController,
+            label: 'Price per Unit (Optional)',
+            hintText: 'e.g. 120.50',
+            prefixIcon: const Icon(Icons.currency_rupee_outlined, size: 20),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            errorText: item.priceError,
+          ),
+          const SizedBox(height: AppSpacing.md),
+
           // Return Reason Dropdown
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,

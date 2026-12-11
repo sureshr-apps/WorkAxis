@@ -110,6 +110,7 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
         ReturnItemDraft(
           product: existing.productTitle,
           quantity: existing.quantity.toString(),
+          price: existing.unitPrice?.toString() ?? '',
           unit: supportedUnits.contains(existing.unit)
               ? existing.unit
               : 'units',
@@ -165,6 +166,18 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
     }
   }
 
+  /// The optional price: blank is fine, anything else must be a number >= 0.
+  static String? _priceError(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    final value = double.tryParse(trimmed);
+    if (value == null || !value.isFinite) return 'Invalid';
+    if (value < 0) return 'Cannot be negative';
+    return null;
+  }
+
+  static double? _parsePrice(String text) => double.tryParse(text.trim());
+
   Future<void> _handleSubmit() async {
     var invoice = _invoiceController.text.trim();
     var bill = _billController.text.trim();
@@ -206,8 +219,11 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
           hasItemErrors = true;
         }
       }
+      final priceErr = _priceError(item.priceController.text);
+      if (priceErr != null) hasItemErrors = true;
       item.productError = pErr;
       item.quantityError = qErr;
+      item.priceError = priceErr;
     }
 
     setState(() {
@@ -235,6 +251,7 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
         productTitle: item.productController.text.trim(),
         quantity: double.tryParse(item.quantityController.text.trim()) ?? 1.0,
         unit: item.unit,
+        unitPrice: _parsePrice(item.priceController.text),
         reason: item.reason,
         billImageUrl: _imagePath,
         remarks: remarks.isEmpty ? null : remarks,
@@ -260,6 +277,7 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
             quantity:
                 double.tryParse(item.quantityController.text.trim()) ?? 1.0,
             unit: item.unit,
+            unitPrice: _parsePrice(item.priceController.text),
             reason: item.reason,
             remarks: item.remarksController.text.trim().isEmpty
                 ? null

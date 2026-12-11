@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:workaxis/core/formatting/date_time_formatters.dart';
 import 'package:workaxis/core/widgets/status_chip.dart';
 import 'package:workaxis/features/returns/domain/models/return_item.dart';
 
@@ -25,6 +26,18 @@ extension ReturnReasonPresentation on ReturnReason {
 
 /// Display helpers for [ReturnItem].
 extension ReturnItemPresentation on ReturnItem {
+  /// Price per unit and line total (INR), or null when no price was entered.
+  String? get priceLabel {
+    final price = unitPrice;
+    if (price == null) return null;
+    return '${AppFormatters.formatCurrencyInrPrecise(price)} / $unit';
+  }
+
+  String? get totalPriceLabel {
+    final total = totalPrice;
+    return total == null ? null : AppFormatters.formatCurrencyInrPrecise(total);
+  }
+
   /// Quantity without a trailing `.0`, followed by the unit.
   String get quantityLabel =>
       '${quantity % 1 == 0 ? quantity.toInt() : quantity} $unit';

@@ -49,7 +49,7 @@ void main() {
     String? Function()? saveError,
     OrganizationMember? member = _member,
   }) async {
-    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.physicalSize = const Size(1200, 3200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
       tester.view.resetPhysicalSize();
@@ -279,7 +279,7 @@ void main() {
   testWidgets(
     'org admin can select Org Admin, Branch Manager, or Employee but not Platform Admin',
     (tester) async {
-      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.physicalSize = const Size(1200, 3200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();

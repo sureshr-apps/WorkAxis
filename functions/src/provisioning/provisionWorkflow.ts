@@ -14,6 +14,7 @@ import {
 } from "../sql/members";
 import { isUniqueViolation } from "../db";
 import type { ProvisionResult } from "./requestLedger";
+import type { EmployeeDocument, FamilyMember } from "../util/employeeProfile";
 
 export interface ProvisionPlan {
   uid: string;
@@ -39,6 +40,8 @@ export interface ProvisionPlan {
   relievingDate?: string | null;
   salary?: number;
   assetDetails?: string;
+  documents?: EmployeeDocument[];
+  familyMembers?: FamilyMember[];
 }
 
 /**
@@ -119,6 +122,8 @@ export async function runProvision(plan: ProvisionPlan): Promise<ProvisionResult
     relievingDate: plan.relievingDate,
     salary: plan.salary,
     assetDetails: plan.assetDetails,
+    documents: plan.documents,
+    familyMembers: plan.familyMembers,
   });
 
   return {

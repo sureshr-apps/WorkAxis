@@ -197,6 +197,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
       'returnReason': line.reason.name,
       'quantity': line.quantity,
       'unit': line.unit,
+      'unitPrice': ?line.unitPrice,
       if (remarks != null && remarks.isNotEmpty) 'remarks': remarks,
     };
   }
@@ -213,6 +214,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
       'productTitle': input.productTitle.trim(),
       'quantity': input.quantity,
       'unit': input.unit,
+      'unitPrice': ?input.unitPrice,
       'invoiceNumber': input.invoiceNumber.trim(),
       'returnReason': input.reason.name,
       if (billImageUrl != null && billImageUrl.isNotEmpty)
@@ -261,6 +263,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
       reason: ReturnReason.parse(r.string('returnReason')),
       quantity: r.optNumber('quantity') ?? 0,
       unit: r.optString('unit') ?? '',
+      unitPrice: r.optNumber('unitPrice'),
       billNumber: r.optString('billNumber'),
       invoiceNumber: invoiceNumber,
       returnDate: _returnDate(r),
@@ -321,6 +324,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
       reason: ReturnReason.parse(r.string('returnReason')),
       quantity: r.optNumber('quantity') ?? r.number('amount'),
       unit: r.optString('unit') ?? '',
+      unitPrice: r.optNumber('unitPrice'),
       billNumber: r.optString('billNumber'),
       invoiceNumber: r.string('invoiceNumber'),
       returnDate: _returnDate(r),

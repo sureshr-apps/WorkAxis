@@ -72,6 +72,8 @@ export const provisionUser = onCall(callableOptions, (request) =>
       relievingDate,
       salary,
       assetDetails,
+      documents,
+      familyMembers,
     } = extras;
 
     const plan: ProvisionPlan = {
@@ -98,6 +100,8 @@ export const provisionUser = onCall(callableOptions, (request) =>
       relievingDate,
       salary,
       assetDetails,
+      documents,
+      familyMembers,
     };
     try {
       const result = await runProvision(plan);

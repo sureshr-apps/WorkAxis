@@ -171,6 +171,8 @@ class MockReturnsDataSource {
       productTitle: input.productTitle,
       quantity: input.quantity,
       unit: input.unit,
+      unitPrice: input.unitPrice,
+      clearUnitPrice: input.unitPrice == null,
       reason: input.reason,
       billImageUrl: input.billImageUrl,
       clearBillImageUrl: input.billImageUrl == null,

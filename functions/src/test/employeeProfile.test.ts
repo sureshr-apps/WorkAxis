@@ -14,6 +14,51 @@ import {
 const denies = (fn: () => void, code: string) =>
   assert.throws(fn, (e) => e instanceof DomainError && e.code === code);
 
+describe("documents and family members", () => {
+  it("parses a documents list and a family list", () => {
+    const extras = parseEmployeeExtras({
+      documents: [{ type: "pan", url: "organizations/o1/aadhaar-documents/a" }, { type: "other", name: "Lease", url: "u" }],
+      familyMembers: [{ name: "Asha", relationship: "Spouse", phone: "9876543210" }, { name: "Ravi", relationship: "Son" }],
+    });
+    assert.deepEqual(extras.documents, [
+      { type: "pan", url: "organizations/o1/aadhaar-documents/a" },
+      { type: "other", name: "Lease", url: "u" },
+    ]);
+    assert.deepEqual(extras.familyMembers, [
+      { name: "Asha", relationship: "Spouse", phone: "9876543210" },
+      { name: "Ravi", relationship: "Son" },
+    ]);
+  });
+
+  it("leaves both omitted, and clears them with an explicit null", () => {
+    const none = parseEmployeeExtras({});
+    assert.equal(none.documents, undefined);
+    assert.equal(none.familyMembers, undefined);
+    const cleared = parseEmployeeExtras({ documents: null, familyMembers: null });
+    assert.equal(cleared.documents, null);
+    assert.equal(cleared.familyMembers, null);
+    assert.equal("documents" in withoutClears(cleared), false);
+  });
+
+  it("never requires either to create an employee", () => {
+    const required = REQUIRED_EMPLOYEE_CREATION_FIELDS as readonly string[];
+    assert.equal(required.includes("documents"), false);
+    assert.equal(required.includes("familyMembers"), false);
+  });
+
+  it("rejects malformed entries", () => {
+    const bad = (bag: Record<string, unknown>) => denies(() => parseEmployeeExtras(bag), "invalid-argument");
+    bad({ documents: "x" });
+    bad({ documents: [{ type: "nope", url: "u" }] });
+    bad({ documents: [{ type: "pan" }] });
+    bad({ documents: Array.from({ length: 11 }, () => ({ type: "pan", url: "u" })) });
+    bad({ familyMembers: [{ name: "Asha" }] });
+    bad({ familyMembers: [{ relationship: "Spouse" }] });
+    bad({ familyMembers: [{ name: "A", relationship: "Spouse", phone: "12" }] });
+    bad({ familyMembers: Array.from({ length: 21 }, () => ({ name: "A", relationship: "Son" })) });
+  });
+});
+
 describe("assertNoSelfEmploymentEdit", () => {
   it("blocks each employment-control field on the actor's own account", () => {
     const samples: Record<string, unknown> = {

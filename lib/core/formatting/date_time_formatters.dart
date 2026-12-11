@@ -14,6 +14,11 @@ abstract final class AppFormatters {
     symbol: '₹',
     decimalDigits: 0,
   );
+  static final NumberFormat _inrPrecise = NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '₹',
+    decimalDigits: 2,
+  );
   static final NumberFormat _compact = NumberFormat.decimalPattern();
 
   /// Canonical time-of-day format, e.g. `9:05 AM`. Returns [placeholder] for null.
@@ -34,6 +39,10 @@ abstract final class AppFormatters {
 
   /// Indian Rupee currency without decimals, e.g. `₹1,25,000`.
   static String formatCurrencyInr(num value) => _inr.format(value);
+
+  /// Indian Rupee currency with paise, e.g. `₹12.50`, for unit prices.
+  static String formatCurrencyInrPrecise(num value) =>
+      _inrPrecise.format(value);
 
   /// Grouped integer/decimal number, e.g. `12,345`.
   static String formatNumber(num value) => _compact.format(value);

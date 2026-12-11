@@ -198,6 +198,7 @@ class SqlConnectReturnsRepository implements ReturnsRepository {
             reason: lines[i].reason,
             quantity: lines[i].quantity,
             unit: lines[i].unit,
+            unitPrice: lines[i].unitPrice,
             billNumber: input.billNumber,
             invoiceNumber: input.invoiceNumber,
             // Display value until the next load returns the server value.
@@ -235,6 +236,7 @@ class SqlConnectReturnsRepository implements ReturnsRepository {
           productTitle: input.productTitle.trim(),
           quantity: input.quantity,
           unit: input.unit,
+          unitPrice: input.unitPrice,
           reason: input.reason,
           billImageUrl: billImage,
           remarks: input.remarks?.trim().isEmpty ?? true
