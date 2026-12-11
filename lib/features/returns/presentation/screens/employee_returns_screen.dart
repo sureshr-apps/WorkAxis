@@ -133,6 +133,7 @@ class _EmployeeReturnsScreenState extends State<EmployeeReturnsScreen> {
               columns: [
                 ReturnsTableColumn.product(),
                 ReturnsTableColumn.quantity(),
+                ReturnsTableColumn.price(),
                 ReturnsTableColumn.invoice('Invoice / Bill #'),
                 ReturnsTableColumn.branch(),
                 ReturnsTableColumn.status(),

@@ -58,6 +58,40 @@ class ReturnsTableColumn {
     ),
   );
 
+  /// Line total with the unit price beneath; a dash when no price was entered.
+  static ReturnsTableColumn price() => ReturnsTableColumn(
+    title: 'Price',
+    flex: 1.4,
+    cell: (context, item) {
+      final total = item.totalPriceLabel;
+      if (total == null) {
+        return Text(
+          '—',
+          style: AppTypography.bodySmall.copyWith(
+            color: AppColors.onSurfaceVariant,
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            total,
+            style: AppTypography.labelMono.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Text(
+            item.priceLabel!,
+            style: AppTypography.bodySmall.copyWith(
+              color: AppColors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   static ReturnsTableColumn invoice(String title) => ReturnsTableColumn(
     title: title,
     flex: 1.8,

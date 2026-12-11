@@ -203,6 +203,7 @@ class _ReturnsOperationsScreenState extends State<ReturnsOperationsScreen> {
               columns: [
                 ReturnsTableColumn.product(),
                 ReturnsTableColumn.quantity(),
+                ReturnsTableColumn.price(),
                 ReturnsTableColumn.invoice('Invoice #'),
                 ReturnsTableColumn.employee(),
                 ReturnsTableColumn.branch(),
