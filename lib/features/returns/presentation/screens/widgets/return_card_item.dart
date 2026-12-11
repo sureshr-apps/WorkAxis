@@ -172,6 +172,18 @@ class _MiddleRow extends StatelessWidget {
             ),
           ),
         ),
+        if (item.totalPriceLabel case final total?) ...[
+          const SizedBox(width: AppSpacing.xs),
+          Tooltip(
+            message: item.priceLabel!,
+            child: Text(
+              total,
+              style: AppTypography.labelMono.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Row(
