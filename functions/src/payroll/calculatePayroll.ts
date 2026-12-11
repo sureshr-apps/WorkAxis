@@ -32,6 +32,8 @@ export interface PayrollAttendanceSession {
   openUntil?: Date | null;
   /** Overtime a manager approved on this session; only approved hours are paid. */
   approvedOvertimeHours?: number;
+  /** Identifies overtime calculated from accepted windows by the punch service. */
+  overtimeRequestIds?: readonly string[];
 }
 
 /** One approved leave day, already decided by the leave ledger. */
@@ -97,9 +99,10 @@ interface DayRecord {
   employed: boolean;
   paidLeave: boolean;
   unpaidLeave: boolean;
-  hasValidPunch: boolean;
   actualHours: number;
   approvedOvertimeHours: number;
+  acceptedWindowHours: number;
+  hasBasePunch: boolean;
   salary?: number;
 }
 
@@ -146,9 +149,10 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
       employed,
       paidLeave: leave === true,
       unpaidLeave: leave === false,
-      hasValidPunch: sessions.some((session) => session.hasValidPunch),
+      hasBasePunch: sessions.some((session) => session.hasBasePunch),
       actualHours: sessions.reduce((sum, session) => sum + session.hours, 0),
       approvedOvertimeHours: sessions.reduce((sum, session) => sum + session.approvedOvertimeHours, 0),
+      acceptedWindowHours: sessions.reduce((sum, session) => sum + session.acceptedWindowHours, 0),
       salary: compensation?.monthlySalary,
     });
   }
@@ -182,13 +186,13 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
   let dayBasedPay = 0;
   let hourBasedPay = 0;
 
-  for (const day of scheduledDays) {
+  for (const day of days) {
     const salary = day.salary ?? 0;
     if (!day.employed) {
-      outsideEmploymentDays++;
+      if (day.scheduled) outsideEmploymentDays++;
       continue;
     }
-    if (day.paidLeave) {
+    if (day.scheduled && day.paidLeave) {
       // Covered by the allowance: paid as a full scheduled day.
       paidLeaveDays++;
       payableHours += day.scheduledHours;
@@ -197,13 +201,8 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
       dayBasedPay += salary / scheduledWorkdays;
       continue;
     }
-    const attendedHours = day.unpaidLeave ? 0 : day.actualHours;
-    const dayBaseHours = Math.min(attendedHours, day.scheduledHours);
-    const dayOvertimeHours = Math.max(0, attendedHours - day.scheduledHours);
-    const attendedDay = !day.unpaidLeave && day.hasValidPunch;
-
-    actualHours += day.unpaidLeave ? 0 : day.actualHours;
     if (day.unpaidLeave) {
+      if (!day.scheduled) continue;
       unpaidLeaveDays++;
       unpaidLeaveImpact += input.basis === "hours"
         ? salary * day.scheduledHours / scheduledHours
@@ -211,19 +210,28 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
       continue;
     }
 
-    payableHours += dayBaseHours;
-    hourBasedPay += salary * dayBaseHours / scheduledHours;
-    if (attendedDay) {
-      payableWorkdays++;
-      dayBasedPay += salary / scheduledWorkdays;
+    const unallocatedHours = Math.max(0, day.actualHours - day.acceptedWindowHours);
+    const legacyOvertime = day.scheduled ? Math.max(0, unallocatedHours - day.scheduledHours) : 0;
+    const dayApprovedHours = day.acceptedWindowHours + Math.min(legacyOvertime, day.approvedOvertimeHours);
+    if (day.scheduled) {
+      actualHours += day.actualHours;
+    } else {
+      // Preserve the historical exclusion of unscheduled punches without an accepted window.
+      actualHours += day.acceptedWindowHours;
     }
-
-    // Overtime is paid only once approved, and never beyond what was worked.
-    const dayApprovedHours = Math.min(dayOvertimeHours, day.approvedOvertimeHours);
-    overtimeHours += dayOvertimeHours;
+    overtimeHours += day.acceptedWindowHours + legacyOvertime;
     approvedOvertimeHours += dayApprovedHours;
     if (input.overtimeEnabled) {
       overtimePay += salary * dayApprovedHours / scheduledHours;
+    }
+    if (!day.scheduled) continue;
+
+    const dayBaseHours = Math.min(unallocatedHours, day.scheduledHours);
+    payableHours += dayBaseHours;
+    hourBasedPay += salary * dayBaseHours / scheduledHours;
+    if (day.hasBasePunch) {
+      payableWorkdays++;
+      dayBasedPay += salary / scheduledWorkdays;
     }
   }
 
@@ -297,11 +305,18 @@ function effectiveAt<T extends { effectiveFrom: string; effectiveTo?: string | n
   );
 }
 
+interface WorkedSession {
+  hasBasePunch: boolean;
+  hours: number;
+  approvedOvertimeHours: number;
+  acceptedWindowHours: number;
+}
+
 function groupAttendance(
   sessions: readonly PayrollAttendanceSession[],
   asOf: Date,
-): Map<string, { hasValidPunch: boolean; hours: number; approvedOvertimeHours: number }[]> {
-  const grouped = new Map<string, { hasValidPunch: boolean; hours: number; approvedOvertimeHours: number }[]>();
+): Map<string, WorkedSession[]> {
+  const grouped = new Map<string, WorkedSession[]>();
   for (const session of sessions) {
     if (!DATE_RE.test(session.workDate) || !session.checkInAt) continue;
     const hasValidPunch = session.status !== "absent" && session.status !== "incomplete";
@@ -319,10 +334,17 @@ function groupAttendance(
         ms -= Math.max(0, clampedEnd.getTime() - pause.startAt.getTime());
       }
     }
-    const item = {
-      hasValidPunch,
-      hours: Math.max(0, ms) / HOUR_MS,
-      approvedOvertimeHours: Math.max(0, Number(session.approvedOvertimeHours ?? 0)),
+    const hours = Math.max(0, ms) / HOUR_MS;
+    const approvedHours = Math.max(0, Number(session.approvedOvertimeHours ?? 0));
+    const fromAcceptedWindows = (session.overtimeRequestIds?.length ?? 0) > 0;
+    const acceptedWindowHours = fromAcceptedWindows && hasValidPunch
+      ? Math.min(hours, approvedHours)
+      : 0;
+    const item: WorkedSession = {
+      hasBasePunch: hasValidPunch && (acceptedWindowHours === 0 || hours > acceptedWindowHours),
+      hours,
+      approvedOvertimeHours: fromAcceptedWindows ? 0 : approvedHours,
+      acceptedWindowHours,
     };
     const list = grouped.get(session.workDate) ?? [];
     list.push(item);

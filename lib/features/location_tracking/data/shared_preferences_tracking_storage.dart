@@ -7,12 +7,20 @@ class SharedPreferencesTrackingStorage implements TrackingStorage {
   const SharedPreferencesTrackingStorage();
 
   @override
-  Future<String?> read(String key) async =>
-      (await SharedPreferences.getInstance()).getString(key);
+  Future<String?> read(String key) async {
+    final preferences = await SharedPreferences.getInstance();
+    // The foreground app and the Android tracking isolate share this state.
+    await preferences.reload();
+    return preferences.getString(key);
+  }
 
   @override
   Future<void> write(String key, String value) async {
-    await (await SharedPreferences.getInstance()).setString(key, value);
+    final saved = await (await SharedPreferences.getInstance()).setString(
+      key,
+      value,
+    );
+    if (!saved) throw StateError('The tracking state could not be saved.');
   }
 
   @override

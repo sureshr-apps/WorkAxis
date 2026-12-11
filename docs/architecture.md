@@ -940,3 +940,29 @@ has been removed.
   the active branch (sent as `activeBranchId`); an Org Admin sees the whole
   organization. Managers can only request overtime for active employees of
   the chosen branch with sign-in access.
+
+## Attendance and cross-store background work
+
+- An attendance punch can be replayed with its original request ID. The
+  attendance entry, state and receipt commit in one Firestore transaction.
+  Starting an off-site shift and recording online check-ins share PostgreSQL
+  transaction locks keyed by employee UID.
+- Employee Home displays punch controls once the attendance session and
+  policy load. Optional details fill in afterward. The attendance records view
+  displays the first page while the remaining records load. It waits for the
+  full day before showing totals or enabling group check-in.
+- Attendance sweeps recheck session IDs and deadlines in their write
+  transactions. The sweep persists notification intent before delivery.
+  `deliverNotifications` runs every minute with leases and bounded retries.
+  Delivery is at least once. A push provider timeout after delivery can lead to
+  another notification.
+- SQL organization and license updates enqueue projection work in the same
+  transaction. The worker refreshes Auth and Firestore using the current SQL
+  state and resumes at the last completed member page. Failed members get their
+  own retry jobs so the organization continues processing. Jobs scheduled for the
+  business-day boundary also refresh projections when a license starts or expires.
+- Returns list responses expose an opaque `nextCursor`. The first page sends
+  the matching count. A continuation sends one page from the last sort key.
+
+Apply PostgreSQL migrations 019 and 020 and publish the Firestore indexes and
+TTL configuration before deploying the code that depends on them.

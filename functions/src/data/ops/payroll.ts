@@ -102,12 +102,9 @@ export const payrollOps: OperationRegistry = {
     if (!["self", "employee", "branchSummary", "organizationSummary"].includes(view)) {
       throw invalid("Unknown payslip view.");
     }
-    const members = membersForView(
-      actor,
-      view as PayrollViewName,
-      await payrollMembers(db, actor, vars),
-      view === "employee" ? reqId(vars, "selectedMemberId") : undefined,
-    );
+    const selectedMemberId = view === "employee" ? reqId(vars, "selectedMemberId") : undefined;
+    const members = membersForView(actor, view as PayrollViewName,
+      await payrollMembers(db, actor, view as PayrollViewName, vars, selectedMemberId), selectedMemberId);
     const isSummaryView =
       view === "branchSummary" || view === "organizationSummary";
     if (members.length === 0) {
@@ -150,7 +147,8 @@ export const payrollOps: OperationRegistry = {
     }
 
     const memberIds = members.map((member) => member.id);
-    const [schedules, compensations] = await Promise.all([
+    const monthEnd = lastDayOf(month);
+    const [schedules, compensations, policy, leaveHistory, employment, attendance, settings] = await Promise.all([
       db.query<ScheduleRow>(
         `SELECT member_id AS "memberId", to_char(effective_from, 'YYYY-MM-DD') AS "effectiveFrom",
                 CASE WHEN effective_to IS NULL THEN NULL ELSE to_char(effective_to, 'YYYY-MM-DD') END AS "effectiveTo",
@@ -172,12 +170,6 @@ export const payrollOps: OperationRegistry = {
           ORDER BY member_id, effective_from`,
         [memberIds, monthStart, nextMonth],
       ),
-    ]);
-    // Whether each approved leave day is paid depends on the whole leave
-    // history (allowance used earlier in the year, carry-forward), so the
-    // ledger reads it up to the end of this month.
-    const monthEnd = lastDayOf(month);
-    const [policy, leaveHistory, employment, attendance, settings] = await Promise.all([
       loadLeavePolicy(db, actor.organizationId!),
       loadLeaveHistory(db, actor.organizationId!, memberIds, monthEnd),
       loadEmploymentDates(members.map((member) => member.authUid)),
@@ -203,8 +195,8 @@ export const payrollOps: OperationRegistry = {
     const paySlips = members.map((member) => {
       const memberAttendance = attendance.get(member.authUid) ?? [];
       const dates = employment.get(member.authUid);
-      const leaveDays = leaveLedger(ledgerInput(policy, leaveHistory.get(member.id), dates))
-        .filter((day) => day.date >= monthStart && day.date <= monthEnd)
+      const leaveDays = leaveLedger(ledgerInput(policy, leaveHistory.get(member.id), dates), monthEnd)
+        .filter((day) => day.date >= monthStart)
         .map((day): PayrollLeaveDay => ({ date: day.date, paid: day.paid }));
       const calculation = calculatePayroll({
         month,
@@ -356,39 +348,45 @@ function scaleCalculation(calculation: PayrollCalculation, share: number): Payro
   };
 }
 
-async function payrollMembers(db: SqlExecutor, actor: Actor, vars: Row): Promise<MemberRow[]> {
+export async function payrollMembers(
+  db: SqlExecutor,
+  actor: Actor,
+  view: PayrollViewName,
+  vars: Row,
+  selectedMemberId?: string,
+): Promise<MemberRow[]> {
   const orgId = actor.organizationId;
   if (!orgId) throw denied("Organization context is required.");
-  if (actor.role === "orgAdmin") {
+  const columns = `m.id, m.auth_uid AS "authUid", m.full_name AS "fullName",
+    m.role, m.employee_code AS "employeeCode"`;
+  let branchId: string | undefined;
+  if (actor.role === "branchManager") {
+    branchId = reqId(vars, "activeBranchId");
+    if (!actor.branchIds.includes(branchId)) throw denied("Use an assigned active branch.");
+    await requireActiveBranch(db, branchId, orgId, () => notFound("Branch not found."));
+  }
+  if (view === "self") {
+    requireRole(actor, ["employee", "branchManager", "orgAdmin"]);
     return db.query<MemberRow>(
-      `SELECT id, auth_uid AS "authUid", full_name AS "fullName", role, employee_code AS "employeeCode"
-         FROM organization_member
-        WHERE organization_id = $1 AND (role IN ('employee', 'branchManager') OR auth_uid = $2)
-        ORDER BY full_name`,
+      `SELECT ${columns} FROM organization_member m WHERE m.organization_id = $1 AND m.auth_uid = $2`,
       [orgId, actor.uid],
     );
   }
-  if (actor.role === "employee") {
-    return db.query<MemberRow>(
-      `SELECT id, auth_uid AS "authUid", full_name AS "fullName", role, employee_code AS "employeeCode"
-         FROM organization_member WHERE organization_id = $1 AND auth_uid = $2`,
-      [orgId, actor.uid],
-    );
-  }
-  requireRole(actor, ["branchManager"]);
-  const branchId = reqId(vars, "activeBranchId");
-  if (!actor.branchIds.includes(branchId)) throw denied("Use an assigned active branch.");
-  await requireActiveBranch(db, branchId, orgId, () => notFound("Branch not found."));
+  if (view === "employee") requireRole(actor, ["branchManager", "orgAdmin"]);
+  if (view === "organizationSummary") requireRole(actor, ["orgAdmin"]);
+  if (view === "branchSummary") requireRole(actor, ["branchManager"]);
+  const args: unknown[] = [orgId];
+  let where = branchId == null
+    ? "m.role IN ('employee', 'branchManager')"
+    : `m.role = 'employee' AND EXISTS (
+        SELECT 1 FROM user_branch_assignment a
+         WHERE a.member_id = m.id AND a.branch_id = $${args.push(branchId)}
+      )`;
+  if (view === "employee") where += ` AND m.id = $${args.push(selectedMemberId)}`;
   return db.query<MemberRow>(
-    `SELECT id, auth_uid AS "authUid", full_name AS "fullName", role, employee_code AS "employeeCode"
-       FROM organization_member
-      WHERE organization_id = $1 AND auth_uid = $2
-     UNION
-     SELECT m.id, m.auth_uid AS "authUid", m.full_name AS "fullName", m.role, m.employee_code AS "employeeCode"
-       FROM organization_member m JOIN user_branch_assignment a ON a.member_id = m.id
-      WHERE m.organization_id = $1 AND m.role = 'employee' AND a.branch_id = $3
-      ORDER BY "fullName"`,
-    [orgId, actor.uid, branchId],
+    `SELECT ${columns} FROM organization_member m
+      WHERE m.organization_id = $1 AND ${where} ORDER BY m.full_name, m.id`,
+    args,
   );
 }
 
@@ -402,10 +400,13 @@ async function attendanceForScope(
   const base = collection
     .where("organizationId", "==", actor.organizationId)
     .where("workDateString", ">=", monthStart)
-    .where("workDateString", "<", nextMonth);
+    .where("workDateString", "<", nextMonth)
+    .select("employeeId", "workDateString", "checkInAt", "checkOutAt", "breaks",
+      "status", "open", "sessionClosure", "sessionExpiresAt", "overtimeStatus",
+      "approvedOvertimeHours", "overtimeRequestIds");
   let queries: Query<DocumentData>[];
-  if (actor.role === "employee") {
-    queries = [base.where("employeeId", "==", actor.uid)];
+  if (members.length === 1) {
+    queries = [base.where("employeeId", "==", members[0].authUid)];
   } else if (actor.role === "branchManager") {
     const ids = members.map((member) => member.authUid);
     const chunks: string[][] = [];
@@ -416,12 +417,13 @@ async function attendanceForScope(
   } else {
     queries = [base];
   }
-  const snapshots = await Promise.all(queries.map((query) => query.get()));
   const uidSet = new Set(members.map((member) => member.authUid));
   const byUid = new Map<string, PayrollAttendanceSession[]>();
   const seen = new Set<string>();
   const now = new Date();
-  for (const snapshot of snapshots) {
+  for (let offset = 0; offset < queries.length; offset += 5) {
+    const snapshots = await Promise.all(queries.slice(offset, offset + 5).map((query) => query.get()));
+    for (const snapshot of snapshots) {
     for (const document of snapshot.docs) {
       if (seen.has(document.id)) continue;
       seen.add(document.id);
@@ -451,10 +453,14 @@ async function attendanceForScope(
         approvedOvertimeHours: data.overtimeStatus === "approved"
           ? Math.max(0, Number(data.approvedOvertimeHours ?? 0))
           : 0,
+        overtimeRequestIds: Array.isArray(data.overtimeRequestIds)
+          ? data.overtimeRequestIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+          : undefined,
       };
       const items = byUid.get(uid) ?? [];
       items.push(record);
       byUid.set(uid, items);
+    }
     }
   }
   return byUid;

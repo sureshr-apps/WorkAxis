@@ -21,6 +21,8 @@ import {
   shiftFields,
 } from "../attendance/attendanceStore";
 import { assertNoActiveOffSiteShift } from "../attendance/offSiteHours";
+import { lockAttendanceTransitions } from "../attendance/attendanceTransitionLock";
+import { attendanceEntryWireData } from "../attendance/punchReceipt";
 import { assertScheduledWorkday } from "../attendance/punchRules";
 import { attendanceTiming, sessionDeadlines } from "../attendance/sessionPolicy";
 import { shiftOn, type ShiftWindow } from "../attendance/shiftWindow";
@@ -29,7 +31,7 @@ import { callableOptions } from "../config";
 import { conflict, guarded, notFound } from "../errors";
 import { getDb } from "../db";
 import { getBranch } from "../sql/branches";
-import { getMemberByAuthUid, type MemberRecord } from "../sql/members";
+import { getMembersByAuthUids } from "../sql/members";
 import { workDateStart } from "../time/workDate";
 
 /** Validates authoritative SQL membership before an atomic, idempotent batch. */
@@ -40,17 +42,13 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
     const branch = await getBranch(input.branchId);
     if (!branch) throw notFound("Branch not found.");
     assertGroupScope(actor, branch);
-    const attendees: MemberRecord[] = [];
-    // Bounded chunks avoid opening hundreds of simultaneous SQL requests.
-    for (let i = 0; i < input.employeeIds.length; i += 20) {
-      const chunk = await Promise.all(
-        input.employeeIds.slice(i, i + 20).map(getMemberByAuthUid),
-      );
-      for (const member of chunk) {
-        assertGroupAttendee(member, branch.organizationId, branch.id);
-        attendees.push(member!);
-      }
-    }
+    const loaded = await getMembersByAuthUids(input.employeeIds);
+    const byUid = new Map(loaded.map((member) => [member.authUid, member]));
+    const attendees = input.employeeIds.map((uid) => {
+      const member = byUid.get(uid) ?? null;
+      assertGroupAttendee(member, branch.organizationId, branch.id);
+      return member!;
+    });
     const firestore = getFirestore();
     const database = await getDb();
     const memberIds = attendees.map((member) => member.id);
@@ -91,12 +89,6 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
     const timing = attendanceTiming(
       (await firestore.collection("organization_settings").doc(branch.organizationId).get()).data(),
     );
-    await assertNoActiveOffSiteShift(
-      database,
-      attendees.map((member) => member.authUid),
-      "Some selected employees are working on an off-site assignment that counts as working time.",
-      true,
-    );
     const batchId = `${actor.uid}_${input.requestId}`;
     const batchRef = firestore
       .collection("group_attendance_batches")
@@ -112,16 +104,19 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
     const stateRefs = attendees.map((member) =>
       firestore.collection(SESSION_STATE).doc(member.authUid),
     );
-    await firestore.runTransaction(async (tx) => {
+    const record = () => firestore.runTransaction(async (tx) => {
       const existingBatch = await tx.get(batchRef);
       if (existingBatch.exists) {
         if (existingBatch.get("fingerprint") !== fingerprint)
           throw conflict(
             "This request id was already used for different attendance.",
           );
-        return;
+        const recordedEntries = await tx.getAll(...refs);
+        return recordedEntries.every((entry) => entry.exists)
+          ? recordedEntries.map((entry) => ({ id: entry.id, ...attendanceEntryWireData(entry.data()!) }))
+          : null;
       }
-      const states = await Promise.all(stateRefs.map((ref) => tx.get(ref)));
+      const states = await tx.getAll(...stateRefs);
       if (states.some((doc) => doc.exists && doc.get("activeEntryId")))
         throw conflict(
           "Some selected employees already have an open attendance session.",
@@ -142,8 +137,7 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
       const deadlines = attendees.map((member) =>
         sessionDeadlines(input.checkInAt, shiftByMember.get(member.id) ?? null, timing),
       );
-      attendees.forEach((member, index) =>
-        tx.create(refs[index], {
+      const records = attendees.map((member, index) => ({
           id: refs[index].id,
           organizationId: branch.organizationId,
           branchId: branch.id,
@@ -159,9 +153,10 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
           kioskEntry: false,
           source: "manager-group",
           ...shiftFields(shiftByMember.get(member.id) ?? null, deadlines[index]),
-          createdAt: FieldValue.serverTimestamp(),
-        }),
-      );
+      }));
+      records.forEach((data, index) => {
+        tx.create(refs[index], { ...data, createdAt: FieldValue.serverTimestamp() });
+      });
       attendees.forEach((member, index) =>
         tx.set(stateRefs[index], sessionStateData({
           employeeId: member.authUid,
@@ -185,8 +180,21 @@ export const recordGroupAttendance = onCall(callableOptions, (request) =>
         createdAt: FieldValue.serverTimestamp(),
         note: input.note,
       });
+      return records.map((data) => ({ id: data.id, ...attendanceEntryWireData(data) }));
     });
-    return { entryIds: refs.map((ref) => ref.id) };
+    const committed = await database.transaction(async (tx) => {
+      await lockAttendanceTransitions(tx, input.employeeIds);
+      const prior = await batchRef.get();
+      if (!prior.exists) {
+        await assertNoActiveOffSiteShift(
+          tx, input.employeeIds,
+          "Some selected employees are working on an off-site assignment that counts as working time.",
+          true,
+        );
+      }
+      return record();
+    });
+    return { entryIds: refs.map((ref) => ref.id), ...(committed ? { entries: committed } : {}) };
   }),
 );
 

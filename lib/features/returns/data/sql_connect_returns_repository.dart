@@ -48,6 +48,7 @@ class SqlConnectReturnsRepository implements ReturnsRepository {
     ReturnStatus? status,
     String? query,
     int offset = 0,
+    String? cursor,
     int limit = defaultPageSize,
   }) async {
     try {
@@ -59,6 +60,7 @@ class SqlConnectReturnsRepository implements ReturnsRepository {
           employeeUid: access.user.id,
           limit: limit,
           offset: offset,
+          cursor: cursor,
           status: status,
           query: query,
         );
@@ -68,6 +70,7 @@ class SqlConnectReturnsRepository implements ReturnsRepository {
           organizationId: orgId,
           limit: limit,
           offset: offset,
+          cursor: cursor,
           branchId: activeBranchId,
           status: status,
           query: query,
@@ -78,6 +81,7 @@ class SqlConnectReturnsRepository implements ReturnsRepository {
         branch: scope.branches.single,
         limit: limit,
         offset: offset,
+        cursor: cursor,
         queue: queue,
         status: status,
         query: query,

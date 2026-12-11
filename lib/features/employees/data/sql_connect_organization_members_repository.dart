@@ -1,5 +1,9 @@
+import 'dart:developer' as developer;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:workaxis/core/backend/account_callables.dart';
+import 'package:workaxis/core/backend/data_gateway.dart';
+import 'package:workaxis/core/backend/json_reader.dart';
 import 'package:workaxis/core/backend/optional_read.dart';
 import 'package:workaxis/core/errors/app_exceptions.dart';
 import 'package:workaxis/core/errors/backend_error_mapper.dart';
@@ -26,17 +30,19 @@ import 'package:workaxis/features/employees/domain/repositories/organization_mem
 /// identity write goes through the account callables. Nothing is written to
 /// SQL, Auth or Firestore directly from the client.
 class SqlConnectOrganizationMembersRepository
-    implements OrganizationMembersRepository {
+    implements OrganizationMembersRepository, StaffChoiceRepository {
   SqlConnectOrganizationMembersRepository({
     required this.dataSource,
     required this.accounts,
     this.firestore,
     this.attachments,
+    this.directoryProfilesGateway,
   });
 
   final OrganizationMembersRemoteDataSource dataSource;
   final AccountCallables accounts;
   final FirebaseFirestore? firestore;
+  final DataGateway? directoryProfilesGateway;
 
   /// Uploads picked photos before a save. Null skips uploading (unit tests).
   final AttachmentUploader? attachments;
@@ -44,6 +50,26 @@ class SqlConnectOrganizationMembersRepository
   /// Idempotency keys for in-flight creates, so retrying the same draft
   /// reuses the `requestId` (server ledger replays instead of duplicating).
   final Map<String, String> _pendingRequestIds = {};
+
+  @override
+  Future<PageResult<OrganizationMember>> getStaffChoices({
+    required UserAccessContext access,
+    String? branchId,
+    String? query,
+    required UserRole role,
+    AccountStatus? status,
+    required int offset,
+    required int limit,
+  }) => getMembersPage(
+    access: access,
+    activeBranchId: branchId,
+    query: query,
+    role: role,
+    status: status,
+    offset: offset,
+    limit: limit,
+    includeProfiles: false,
+  );
 
   @override
   Future<PageResult<OrganizationMember>> getMembersPage({
@@ -54,6 +80,7 @@ class SqlConnectOrganizationMembersRepository
     UserRole? role,
     int offset = 0,
     int limit = defaultPageSize,
+    bool includeProfiles = true,
   }) async {
     try {
       OrganizationMemberPolicy.assertCanViewMembers(access);
@@ -88,6 +115,7 @@ class SqlConnectOrganizationMembersRepository
           role: scopedRole,
         );
       }
+      if (!includeProfiles) return page;
       final enriched = await _enrichWithProfiles(
         access,
         page.items,
@@ -494,6 +522,42 @@ class SqlConnectOrganizationMembersRepository
     List<OrganizationMember> members, {
     String? activeBranchId,
   }) async {
+    final profiles = directoryProfilesGateway;
+    final orgId = access.organization?.id;
+    if (profiles != null && orgId != null && members.isNotEmpty) {
+      try {
+        final uids = members
+            .map((member) => member.authUid)
+            .whereType<String>()
+            .where((uid) => uid.isNotEmpty)
+            .toList();
+        if (uids.isEmpty) return members;
+        final data = await profiles.call('GetDirectoryProfiles', {
+          'orgId': orgId,
+          'branchId': ?activeBranchId,
+          'uids': uids,
+        });
+        final byUid = {
+          for (final profile in data.objects('profiles'))
+            profile.string('uid'): profile,
+        };
+        return [
+          for (final member in members)
+            if (byUid[member.authUid] case final data?)
+              _applyProfileData(member, data)
+            else
+              member,
+        ];
+      } catch (error, stackTrace) {
+        developer.log(
+          'Optional directory profile batch did not load.',
+          name: 'workaxis.members',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return members;
+      }
+    }
     final db = firestore;
     if (db == null || members.isEmpty) return members;
     return Future.wait(

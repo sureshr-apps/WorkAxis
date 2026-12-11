@@ -4,9 +4,16 @@ class PageResult<T> {
     required this.items,
     required this.total,
     required this.offset,
+    this.nextCursor,
+    this.usesCursor = false,
   });
 
-  const PageResult.empty() : items = const [], total = 0, offset = 0;
+  const PageResult.empty()
+    : items = const [],
+      total = 0,
+      offset = 0,
+      nextCursor = null,
+      usesCursor = false;
 
   final List<T> items;
 
@@ -15,9 +22,12 @@ class PageResult<T> {
 
   /// Offset of the first item of this page.
   final int offset;
+  final String? nextCursor;
+  final bool usesCursor;
 
   int get nextOffset => offset + items.length;
-  bool get hasMore => nextOffset < total && items.isNotEmpty;
+  bool get hasMore =>
+      usesCursor ? nextCursor != null : nextOffset < total && items.isNotEmpty;
 }
 
 /// Default page size used by list screens.

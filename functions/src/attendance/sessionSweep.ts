@@ -3,6 +3,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { ENTRIES, SESSION_STATE } from "./attendanceStore";
 import { extendDeadlinesForOvertime, type WindowsFor } from "./overtimeDeadlines";
+import { forEachQuietSessionPage } from "./quietSessionPages";
+import { queueSweepReminder } from "../notifications/reminderOutbox";
 import {
   GAP_REASON,
   HEARTBEAT_MINUTES,
@@ -13,6 +15,20 @@ import {
 } from "./locationTracking";
 
 const BATCH = 200;
+
+function isDueForSameSession(
+  candidate: FirebaseFirestore.QueryDocumentSnapshot,
+  fresh: FirebaseFirestore.DocumentSnapshot,
+  deadlineField: string,
+  flagField: string,
+  now: Date,
+): boolean {
+  const entryId = fresh.get("activeEntryId");
+  const deadline = fresh.get(deadlineField);
+  return fresh.exists && typeof entryId === "string" &&
+    entryId === candidate.get("activeEntryId") && fresh.get(flagField) !== true &&
+    deadline instanceof Timestamp && deadline.toMillis() <= now.getTime();
+}
 
 export interface SweepResult {
   flaggedOverdue: number;
@@ -35,8 +51,8 @@ export interface SweepSubject {
  */
 export type SweepEvent =
   | ({ kind: "reminder" } & SweepSubject)
-  | ({ kind: "overdue" } & SweepSubject)
-  | ({ kind: "limit" } & SweepSubject)
+  | ({ kind: "overdue"; audience?: "employee" | "managers" } & SweepSubject)
+  | ({ kind: "limit"; audience?: "employee" | "managers" } & SweepSubject)
   | ({ kind: "gap" } & SweepSubject & { employeeRole: string });
 
 /** Receives sweep events; errors are the receiver's to handle (the sweep ignores them). */
@@ -112,9 +128,7 @@ export async function sweepAttendanceSessions(
             subject = null;
             const fresh = await tx.get(state.ref);
             const entryId = fresh.get("activeEntryId");
-            const expiresAt = fresh.get("sessionExpiresAt");
-            if (!fresh.exists || typeof entryId !== "string" || fresh.get("limitFlagged") === true ||
-                !(expiresAt instanceof Timestamp) || expiresAt.toMillis() > now.getTime()) {
+            if (!isDueForSameSession(state, fresh, "sessionExpiresAt", "limitFlagged", now)) {
               return false;
             }
             const entryRef = firestore.collection(ENTRIES).doc(entryId);
@@ -128,7 +142,11 @@ export async function sweepAttendanceSessions(
             }
             // Past the limit the overdue flag is moot.
             tx.update(state.ref, { limitFlagged: true, overdueFlagged: true });
-            if (entry.exists && !entry.get("checkOutAt")) subject = subjectOf(entry, fresh);
+            if (entry.exists && !entry.get("checkOutAt")) {
+              subject = subjectOf(entry, fresh);
+              queueSweepReminder(firestore, tx, `limit_${entryId}_emp`, { kind: "limit", audience: "employee", ...subject }, now);
+              queueSweepReminder(firestore, tx, `limit_${entryId}_mgr`, { kind: "limit", audience: "managers", ...subject }, now);
+            }
             return true;
           });
           if (flagged) flaggedLimit++;
@@ -156,7 +174,7 @@ export async function sweepAttendanceSessions(
             subject = null;
             const fresh = await tx.get(state.ref);
             const entryId = fresh.get("activeEntryId");
-            if (!fresh.exists || typeof entryId !== "string" || fresh.get("overdueFlagged") === true) {
+            if (!isDueForSameSession(state, fresh, "checkoutOverdueAt", "overdueFlagged", now)) {
               return false;
             }
             const entryRef = firestore.collection(ENTRIES).doc(entryId);
@@ -167,6 +185,8 @@ export async function sweepAttendanceSessions(
             tx.update(state.ref, { overdueFlagged: true });
             if (entry.exists && !entry.get("checkOutAt") && entry.get("checkoutStatus") !== "limitExceeded") {
               subject = subjectOf(entry, fresh);
+              queueSweepReminder(firestore, tx, `overdue_${entryId}_emp`, { kind: "overdue", audience: "employee", ...subject }, now);
+              queueSweepReminder(firestore, tx, `overdue_${entryId}_mgr`, { kind: "overdue", audience: "managers", ...subject }, now);
             }
             return true;
           });
@@ -210,11 +230,14 @@ async function sendCheckoutReminders(
             subject = null;
             const fresh = await tx.get(state.ref);
             const entryId = fresh.get("activeEntryId");
-            if (!fresh.exists || typeof entryId !== "string" || fresh.get("reminderSent") === true) return false;
+            if (!isDueForSameSession(state, fresh, "checkoutReminderAt", "reminderSent", now)) return false;
             const entry = await tx.get(firestore.collection(ENTRIES).doc(entryId));
             tx.update(state.ref, { reminderSent: true });
             // Only a session still open needs the reminder.
-            if (entry.exists && !entry.get("checkOutAt")) subject = subjectOf(entry, fresh);
+            if (entry.exists && !entry.get("checkOutAt")) {
+              subject = subjectOf(entry, fresh);
+              queueSweepReminder(firestore, tx, `reminder_${entryId}`, { kind: "reminder", ...subject }, now);
+            }
             return true;
           });
           const reminded = subject as SweepSubject | null;
@@ -247,90 +270,91 @@ async function openSilentGapAlerts(
   listener: SweepListener | undefined,
 ): Promise<number> {
   const cutoff = Timestamp.fromMillis(now.getTime() - MIN_SILENCE_MINUTES * 60_000);
-  const quiet = await firestore
-    .collection(SESSION_STATE)
-    .where("trackingExpected", "==", true)
-    .where("gapFlagged", "==", false)
-    .where("lastTrackedAt", "<=", cutoff)
-    .limit(BATCH)
-    .get();
   const settingsByOrg = new Map<string, LocationTrackingSettings>();
-  const orgIds = [...new Set(quiet.docs.map((d) => d.get("organizationId")).filter((id): id is string => typeof id === "string" && id.length > 0))];
-  if (orgIds.length > 0) {
-    const snaps = await firestore.getAll(...orgIds.map((id) => firestore.collection("organization_settings").doc(id)));
-    for (let i = 0; i < orgIds.length; i++) {
-      settingsByOrg.set(orgIds[i], locationTracking(snaps[i].data()));
-    }
-  }
-
   let opened = 0;
-  const TX_CONCURRENCY = 15;
-  for (let i = 0; i < quiet.docs.length; i += TX_CONCURRENCY) {
-    const chunk = quiet.docs.slice(i, i + TX_CONCURRENCY);
-    await Promise.all(
-      chunk.map(async (state) => {
-        try {
-          const organizationId = state.get("organizationId") as string | undefined;
-          if (!organizationId) return;
-          const tracking = settingsByOrg.get(organizationId);
-          if (!tracking || !tracking.enabled) return;
-          let gapSubject: (SweepSubject & { employeeRole: string }) | null = null;
-          const created = await firestore.runTransaction(async (tx) => {
-            gapSubject = null;
-            const fresh = await tx.get(state.ref);
-            const entryId = fresh.get("activeEntryId");
-            const last = fresh.get("lastTrackedAt");
-            if (!fresh.exists || typeof entryId !== "string" || !(last instanceof Timestamp) ||
-                fresh.get("gapFlagged") === true || fresh.get("trackingExpected") !== true ||
-                fresh.get("trackingStatus") === "paused" ||
-                now.getTime() - last.toMillis() < tracking.silenceMinutes * 60_000) {
-              return false;
-            }
-            const entry = await tx.get(firestore.collection(ENTRIES).doc(entryId));
-            const data = entry.data();
-            if (!entry.exists || !data || data.checkOutAt) return false;
-            const employeeUid = String(fresh.get("employeeId"));
-            const id = gapAlertId(employeeUid, entryId, last.toDate());
-            const ref = firestore.collection(LOCATION_ALERTS).doc(id);
-            if (!(await tx.get(ref)).exists) {
-              const role = await roleOf(firestore, tx, employeeUid);
-              gapSubject = { ...subjectOf(entry, fresh), employeeRole: role };
-              tx.create(ref, {
-                id,
-                kind: "gap",
-                organizationId: data.organizationId,
-                branchId: data.branchId,
-                employeeId: employeeUid,
-                employeeName: data.employeeName ?? null,
-                employeeRole: role,
-                entryId,
-                workDateString: data.workDateString,
-                reason: GAP_REASON,
-                outsideSince: last,
-                alertedAt: FieldValue.serverTimestamp(),
-                lastLatitude: null,
-                lastLongitude: null,
-                lastAccuracyMeters: null,
-                status: "open",
-                endedAt: null,
-                endEstimated: false,
-                durationSeconds: null,
-                counted: null,
-                authorization: "pending",
-              });
-            }
-            tx.update(state.ref, { gapFlagged: true, gapAlertId: id });
-            return true;
-          });
-          if (created) opened++;
-          const quietSubject = gapSubject as (SweepSubject & { employeeRole: string }) | null;
-          if (created && quietSubject) await emit(listener, { kind: "gap", ...quietSubject });
-        } catch (error) {
-          logger.error("Tracking gap alert failed", { stateId: state.id, error: String(error) });
-        }
-      }),
-    );
-  }
+  await forEachQuietSessionPage(firestore, cutoff, async (docs) => {
+    const orgIds = [...new Set(docs.map((doc) => doc.get("organizationId")).filter(
+      (id): id is string => typeof id === "string" && id.length > 0 && !settingsByOrg.has(id),
+    ))];
+    if (orgIds.length > 0) {
+      const snaps = await firestore.getAll(...orgIds.map((id) => firestore.collection("organization_settings").doc(id)));
+      for (let i = 0; i < orgIds.length; i++) {
+        settingsByOrg.set(orgIds[i], locationTracking(snaps[i].data()));
+      }
+    }
+
+    const TX_CONCURRENCY = 15;
+    for (let i = 0; i < docs.length; i += TX_CONCURRENCY) {
+      const chunk = docs.slice(i, i + TX_CONCURRENCY);
+      await Promise.all(
+        chunk.map(async (state) => {
+          try {
+            const organizationId = state.get("organizationId") as string | undefined;
+            if (!organizationId) return;
+            const tracking = settingsByOrg.get(organizationId);
+            const lastSeen = state.get("lastTrackedAt");
+            if (!tracking?.enabled || state.get("trackingStatus") === "paused" ||
+                !(lastSeen instanceof Timestamp) || now.getTime() - lastSeen.toMillis() < tracking.silenceMinutes * 60_000) return;
+            let gapSubject: (SweepSubject & { employeeRole: string }) | null = null;
+            const created = await firestore.runTransaction(async (tx) => {
+              gapSubject = null;
+              const fresh = await tx.get(state.ref);
+              const entryId = fresh.get("activeEntryId");
+              const last = fresh.get("lastTrackedAt");
+              if (!fresh.exists || typeof entryId !== "string" || entryId !== state.get("activeEntryId") ||
+                  fresh.get("organizationId") !== organizationId || !(last instanceof Timestamp) ||
+                  fresh.get("gapFlagged") === true || fresh.get("trackingExpected") !== true ||
+                  fresh.get("trackingStatus") === "paused" ||
+                  now.getTime() - last.toMillis() < tracking.silenceMinutes * 60_000) {
+                return false;
+              }
+              const entry = await tx.get(firestore.collection(ENTRIES).doc(entryId));
+              const data = entry.data();
+              if (!entry.exists || !data || data.checkOutAt) return false;
+              const employeeUid = String(fresh.get("employeeId"));
+              const id = gapAlertId(employeeUid, entryId, last.toDate());
+              const ref = firestore.collection(LOCATION_ALERTS).doc(id);
+              if (!(await tx.get(ref)).exists) {
+                const role = await roleOf(firestore, tx, employeeUid);
+                gapSubject = { ...subjectOf(entry, fresh), employeeRole: role };
+                queueSweepReminder(firestore, tx, `gap_${id}`, { kind: "gap", ...gapSubject }, now);
+                tx.create(ref, {
+                  id,
+                  kind: "gap",
+                  organizationId: data.organizationId,
+                  branchId: data.branchId,
+                  employeeId: employeeUid,
+                  employeeName: data.employeeName ?? null,
+                  employeeRole: role,
+                  entryId,
+                  workDateString: data.workDateString,
+                  reason: GAP_REASON,
+                  outsideSince: last,
+                  alertedAt: FieldValue.serverTimestamp(),
+                  lastLatitude: null,
+                  lastLongitude: null,
+                  lastAccuracyMeters: null,
+                  status: "open",
+                  endedAt: null,
+                  endEstimated: false,
+                  durationSeconds: null,
+                  counted: null,
+                  authorization: "pending",
+                });
+              }
+              tx.update(state.ref, { gapFlagged: true, gapAlertId: id });
+              return true;
+            });
+            if (created) opened++;
+            const quietSubject = gapSubject as (SweepSubject & { employeeRole: string }) | null;
+            if (created && quietSubject) await emit(listener, { kind: "gap", ...quietSubject });
+          } catch (error) {
+            logger.error("Tracking gap alert failed", { stateId: state.id, error: String(error) });
+          }
+        }),
+      );
+    }
+  });
   return opened;
 }
 

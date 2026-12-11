@@ -2,6 +2,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:workaxis/core/errors/validation_exception.dart';
 import 'package:workaxis/core/ids/request_ids.dart';
+import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/storage/attachment_image_compressor.dart';
 import 'package:workaxis/core/storage/attachment_storage.dart';
 import 'package:workaxis/core/storage/flutter_attachment_image_compressor.dart';
@@ -12,7 +13,8 @@ import 'package:workaxis/core/storage/flutter_attachment_image_compressor.dart';
 /// {optional scoped path segments}/{uuid}.{ext}`. Only that path is persisted;
 /// `storage.rules` decide who may read it, and a download URL is requested at
 /// display time.
-class FirebaseAttachmentStorage implements ScopedAttachmentStorage {
+class FirebaseAttachmentStorage
+    implements ScopedAttachmentStorage, SessionScoped {
   FirebaseAttachmentStorage({
     required this.bucket,
     FirebaseStorage? storage,
@@ -109,11 +111,13 @@ class FirebaseAttachmentStorage implements ScopedAttachmentStorage {
     final inFlight = _inFlightUrls[reference];
     if (inFlight != null) return inFlight;
 
-    final future = _storage
+    late final Future<String> future;
+    future = _storage
         .ref(reference)
         .getDownloadURL()
         .then(
           (url) {
+            if (!identical(_inFlightUrls[reference], future)) return url;
             _inFlightUrls.remove(reference);
             if (_urlCache.length >= _maxCachedUrls) {
               _urlCache.remove(_urlCache.keys.first);
@@ -125,8 +129,10 @@ class FirebaseAttachmentStorage implements ScopedAttachmentStorage {
             return url;
           },
           onError: (Object error, StackTrace st) {
-            _inFlightUrls.remove(reference);
-            throw error;
+            if (identical(_inFlightUrls[reference], future)) {
+              _inFlightUrls.remove(reference);
+            }
+            Error.throwWithStackTrace(error, st);
           },
         );
     _inFlightUrls[reference] = future;
@@ -134,7 +140,8 @@ class FirebaseAttachmentStorage implements ScopedAttachmentStorage {
   }
 
   /// Clears cached download URLs (e.g. on sign-out).
-  void clearUrlCache() {
+  @override
+  void reset() {
     _urlCache.clear();
     _inFlightUrls.clear();
   }

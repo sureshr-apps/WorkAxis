@@ -67,6 +67,34 @@ void main() {
     expect(await source.fetchMyMember(), isNull);
   });
 
+  test(
+    'combined access maps identity and scoped branches in one call',
+    () async {
+      gateway.respond('GetMyAccess', {
+        'memberData': {
+          'organizationMembers': [
+            {
+              'id': 'm1',
+              'authUid': 'u1',
+              'role': 'branchManager',
+              'status': 'active',
+            },
+          ],
+        },
+        'branchData': {
+          'userBranchAssignments': [
+            {'id': 'a1', 'branch': _branch(withOrg: true)},
+          ],
+        },
+      });
+      final access = await source.fetchMyAccess();
+      expect(gateway.calls.single.op, 'GetMyAccess');
+      expect(access.member?.authUid, 'u1');
+      expect(access.branches.single.organizationId, 'org1');
+      expect(access.branches.single.id, 'b1');
+    },
+  );
+
   test('fetchMyAssignedBranches maps nested branch rows', () async {
     gateway.respond('ListMyBranchAssignments', {
       'userBranchAssignments': [

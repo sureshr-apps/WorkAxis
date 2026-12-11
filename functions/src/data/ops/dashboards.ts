@@ -1,7 +1,29 @@
 import { requireManagedBranch, requireOrgAdminScope } from "../authz";
+import type { SqlExecutor } from "../../db/executor";
 import type { OperationRegistry } from "../operation";
 import { countRows, groupRows, Query } from "../sql";
 import { optTimestamp, reqId } from "../vars";
+
+async function returnBreakdown(db: SqlExecutor, q: Query, byBranch: boolean) {
+  const rows = await groupRows(
+    db,
+    `SELECT ${byBranch ? 'branch_id AS "branchId", ' : ''}status, return_reason AS "returnReason",
+            GROUPING(return_reason) = 0 AS "byReason", count(*)::int AS "_count",
+            COALESCE(SUM(unit_price * COALESCE(quantity, 0)), 0)::float8 AS "_value"
+       FROM return_record ${q.where}
+       GROUP BY GROUPING SETS ((${byBranch ? "branch_id, " : ""}status), (return_reason))
+       ORDER BY ${byBranch ? "branch_id, " : ""}status, return_reason`,
+    q.params,
+  );
+  return {
+    returnsByStatus: rows.filter((row) => !row.byReason).map(({ branchId, status, _count }) => ({
+      ...(byBranch ? { branchId } : {}), status, _count,
+    })),
+    returnsByReason: rows.filter((row) => row.byReason).map(({ returnReason, _count, _value }) => ({
+      returnReason, _count, _value,
+    })),
+  };
+}
 
 export const dashboardsOps: OperationRegistry = {
   // Org dashboard counts: branches and members by status, returns by status.
@@ -21,12 +43,14 @@ export const dashboardsOps: OperationRegistry = {
           WHERE organization_id = $1 GROUP BY role, status ORDER BY role, status`,
         [orgId],
       ),
-      countRows(
+      groupRows(
         db,
         `WITH business_day AS (
            SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date AS today
          )
-         SELECT count(DISTINCT m.id)::int AS "_count"
+         SELECT count(DISTINCT m.id)::int AS "_count"${vars.includeAttendancePopulation === true
+          ? `, COALESCE(array_agg(DISTINCT m.auth_uid) FILTER (WHERE m.auth_uid IS NOT NULL), ARRAY[]::text[]) AS "employeeUids"`
+          : ""}
            FROM organization_member m
            CROSS JOIN business_day d
            LEFT JOIN LATERAL (
@@ -58,7 +82,7 @@ export const dashboardsOps: OperationRegistry = {
     return {
       branchesByStatus,
       membersByRole,
-      scheduledEmployeeCount,
+      scheduledEmployeeCount: scheduledEmployeeCount.length ? scheduledEmployeeCount : [{ _count: 0 }],
       returnsByStatus,
     };
   },
@@ -70,22 +94,8 @@ export const dashboardsOps: OperationRegistry = {
     const from = optTimestamp(vars, "from");
     const to = optTimestamp(vars, "to");
     const q = new Query().eq("organization_id", orgId).period("created_at", from, to);
-    const [returnRecords, returnsByReason] = await Promise.all([
-      groupRows(
-        db,
-        `SELECT branch_id AS "branchId", status, count(*)::int AS "_count"
-           FROM return_record ${q.where} GROUP BY branch_id, status ORDER BY branch_id, status`,
-        q.params,
-      ),
-      groupRows(
-        db,
-        `SELECT return_reason AS "returnReason", count(*)::int AS "_count",
-               COALESCE(SUM(unit_price * COALESCE(quantity, 0)), 0)::float8 AS "_value"
-           FROM return_record ${q.where} GROUP BY return_reason ORDER BY return_reason`,
-        q.params,
-      ),
-    ]);
-    return { returnRecords, returnsByReason };
+    const breakdown = await returnBreakdown(db, q, true);
+    return { returnRecords: breakdown.returnsByStatus, returnsByReason: breakdown.returnsByReason };
   },
 
   // Branch dashboard counts: assigned active employees and returns by status.
@@ -95,7 +105,14 @@ export const dashboardsOps: OperationRegistry = {
     const from = optTimestamp(vars, "from");
     const to = optTimestamp(vars, "to");
     const q = new Query().eq("branch_id", branchId).period("created_at", from, to);
-    const [memberCount, scheduledMemberCount, returnsByStatus, returnsByReason] = await Promise.all([
+    const returnsByStatusQuery = () => groupRows(
+      db,
+      `SELECT status, count(*)::int AS "_count"
+         FROM return_record ${q.where} GROUP BY status ORDER BY status`,
+      q.params,
+    );
+    if (vars.view === "returns") return returnBreakdown(db, q, false);
+    const [memberCount, scheduledMemberCount, returns] = await Promise.all([
       countRows(
         db,
         `SELECT count(*)::int AS "_count"
@@ -104,12 +121,14 @@ export const dashboardsOps: OperationRegistry = {
           WHERE a.branch_id = $1 AND m.role = 'employee' AND m.status = 'active'`,
         [branchId],
       ),
-      countRows(
+      groupRows(
         db,
         `WITH business_day AS (
            SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date AS today
          )
-         SELECT count(DISTINCT m.id)::int AS "_count"
+         SELECT count(DISTINCT m.id)::int AS "_count"${vars.view === "dashboard"
+          ? `, COALESCE(array_agg(DISTINCT m.auth_uid) FILTER (WHERE m.auth_uid IS NOT NULL), ARRAY[]::text[]) AS "employeeUids"`
+          : ""}
            FROM user_branch_assignment a
            JOIN organization_member m ON m.id = a.member_id
            CROSS JOIN business_day d
@@ -132,20 +151,14 @@ export const dashboardsOps: OperationRegistry = {
             )`,
         [branchId],
       ),
-      groupRows(
-        db,
-        `SELECT status, count(*)::int AS "_count"
-           FROM return_record ${q.where} GROUP BY status ORDER BY status`,
-        q.params,
-      ),
-      groupRows(
-        db,
-        `SELECT return_reason AS "returnReason", count(*)::int AS "_count",
-               COALESCE(SUM(unit_price * COALESCE(quantity, 0)), 0)::float8 AS "_value"
-           FROM return_record ${q.where} GROUP BY return_reason ORDER BY return_reason`,
-        q.params,
-      ),
+      vars.view === "dashboard"
+        ? returnsByStatusQuery().then((returnsByStatus) => ({ returnsByStatus, returnsByReason: [] }))
+        : returnBreakdown(db, q, false),
     ]);
-    return { memberCount, scheduledMemberCount, returnsByStatus, returnsByReason };
+    return {
+      memberCount,
+      scheduledMemberCount: scheduledMemberCount.length ? scheduledMemberCount : [{ _count: 0 }],
+      ...returns,
+    };
   },
 };

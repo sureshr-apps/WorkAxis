@@ -7,6 +7,7 @@ class BranchCounts {
     required this.memberCount,
     required this.scheduledMemberCount,
     required this.returnsByStatus,
+    this.scheduledEmployeeUids,
   });
 
   /// Members assigned to the branch.
@@ -14,6 +15,7 @@ class BranchCounts {
 
   /// Active employees assigned here whose weekly schedule includes today.
   final int scheduledMemberCount;
+  final Set<String>? scheduledEmployeeUids;
 
   /// Return count per lower-cased status.
   final Map<String, int> returnsByStatus;
@@ -34,10 +36,18 @@ class DataConnectBranchDashboardRemote implements BranchDashboardRemote {
 
   @override
   Future<BranchCounts> loadCounts(String branchId) async {
-    final data = await _gateway.call('GetBranchStats', {'branchId': branchId});
+    final data = await _gateway.call('GetBranchStats', {
+      'branchId': branchId,
+      'view': 'dashboard',
+    });
+    final scheduled = data.objects('scheduledMemberCount');
+    final uids = scheduled.firstOrNull?['employeeUids'];
     return BranchCounts(
       memberCount: sumCounts(data.objects('memberCount')),
-      scheduledMemberCount: sumCounts(data.objects('scheduledMemberCount')),
+      scheduledMemberCount: sumCounts(scheduled),
+      scheduledEmployeeUids: uids is List
+          ? uids.whereType<String>().toSet()
+          : null,
       returnsByStatus: groupedCounts(
         data.objects('returnsByStatus'),
         'status',

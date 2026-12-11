@@ -25,7 +25,7 @@ import 'package:workaxis/features/employee_home/presentation/screens/widgets/att
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_correction_dialog.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_corrections_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/employee_returns_card.dart';
-import 'package:workaxis/features/employee_home/presentation/screens/widgets/hero_attendance_card.dart';
+import 'package:workaxis/features/employee_home/presentation/screens/widgets/live_hero_attendance_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/home_header_badges.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/shift_simulator_bar.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/today_assignment_card.dart';
@@ -184,19 +184,13 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
         final leftColumn = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ValueListenableBuilder<int>(
-              valueListenable: controller.clockTick,
-              builder: (context, _, _) => HeroAttendanceCard(
-                summary: controller.summary ?? summary,
-                isProcessing:
-                    controller.isActionProcessing ||
-                    _isPreparingAttendanceAction,
-                processingAction: controller.processingAction,
-                onPrimaryAction: () => _handlePrimaryAction(controller),
-                onCheckOut: () =>
-                    _handlePrimaryAction(controller, checkOut: true),
-                checkoutNotice: controller.checkoutNotice,
-              ),
+            LiveHeroAttendanceCard(
+              controller: controller,
+              summary: summary,
+              isPreparingAction: _isPreparingAttendanceAction,
+              onPrimaryAction: () => _handlePrimaryAction(controller),
+              onCheckOut: () =>
+                  _handlePrimaryAction(controller, checkOut: true),
             ),
             const SizedBox(height: AppSpacing.lg),
             ListenableBuilder(

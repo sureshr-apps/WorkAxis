@@ -9,6 +9,8 @@ import type { MemberRecord } from "../sql/members";
 /** Firestore collections whose documents are explicitly scoped to an org. */
 export const ORGANIZATION_SCOPED_COLLECTIONS = [
   "attendance_entries",
+  "attendance_punch_receipts",
+  "scheduled_reminders",
   "attendance_corrections",
   "attendance_session_state",
   "location_alerts",
@@ -21,13 +23,15 @@ export const ORGANIZATION_SCOPED_COLLECTIONS = [
 
 const FIRESTORE_IN_QUERY_LIMIT = 30;
 
-async function addQueryDocuments(
-  refs: Map<string, FirebaseFirestore.DocumentReference>,
-  query: Query,
-): Promise<void> {
-  const snapshot = await query.get();
-  for (const document of snapshot.docs) {
-    refs.set(document.ref.path, document.ref);
+export const ORGANIZATION_DELETE_PAGE_SIZE = 200;
+
+async function deleteQueryDocuments(db: Firestore, query: Query): Promise<void> {
+  const page = query.select().limit(ORGANIZATION_DELETE_PAGE_SIZE);
+  while (true) {
+    const { docs } = await page.get();
+    if (docs.length === 0) return;
+    await deleteDocuments(db, docs.map((doc) => doc.ref));
+    if (docs.length < ORGANIZATION_DELETE_PAGE_SIZE) return;
   }
 }
 
@@ -56,23 +60,20 @@ export async function deleteProvisioningRequestsForMember(
   uid: string,
   db: Firestore = getFirestore(),
 ): Promise<void> {
-  const refs = new Map<string, FirebaseFirestore.DocumentReference>();
   const requests = db.collection("provision_requests");
-  await addQueryDocuments(refs, requests.where("uid", "==", uid).select());
-  await addQueryDocuments(
-    refs,
-    requests.where("callerUid", "==", uid).select(),
+  await deleteQueryDocuments(db, requests.where("uid", "==", uid));
+  await deleteQueryDocuments(
+    db,
+    requests.where("callerUid", "==", uid),
   );
 
   const prefix = `${uid}_`;
-  await addQueryDocuments(
-    refs,
+  await deleteQueryDocuments(
+    db,
     requests
       .where(FieldPath.documentId(), ">=", prefix)
-      .where(FieldPath.documentId(), "<=", `${prefix}\uf8ff`)
-      .select(),
+      .where(FieldPath.documentId(), "<=", `${prefix}\uf8ff`),
   );
-  await deleteDocuments(db, refs.values());
 }
 
 /**
@@ -85,21 +86,14 @@ export async function deleteOrganizationFirestoreData(
   members: readonly MemberRecord[],
   db: Firestore = getFirestore(),
 ): Promise<void> {
-  const refs = new Map<string, FirebaseFirestore.DocumentReference>();
-
   for (const name of ORGANIZATION_SCOPED_COLLECTIONS) {
-    await addQueryDocuments(
-      refs,
+    await deleteQueryDocuments(
+      db,
       db
         .collection(name)
-        .where("organizationId", "==", organizationId)
-        .select(),
+        .where("organizationId", "==", organizationId),
     );
   }
-  refs.set(
-    `organization_settings/${organizationId}`,
-    db.collection("organization_settings").doc(organizationId),
-  );
 
   const memberUids = [
     ...new Set(
@@ -109,22 +103,22 @@ export async function deleteOrganizationFirestoreData(
     ),
   ];
   const requests = db.collection("provision_requests");
-  await addQueryDocuments(
-    refs,
-    requests.where("organizationId", "==", organizationId).select(),
+  await deleteQueryDocuments(
+    db,
+    requests.where("organizationId", "==", organizationId),
   );
 
   for (let index = 0; index < memberUids.length; index += FIRESTORE_IN_QUERY_LIMIT) {
     const uidChunk = memberUids.slice(index, index + FIRESTORE_IN_QUERY_LIMIT);
     // `uid` identifies the provisioned account; `callerUid` is also stored on
     // new ledger records so both sides can be purged without scanning a tenant.
-    await addQueryDocuments(
-      refs,
-      requests.where("uid", "in", uidChunk).select(),
+    await deleteQueryDocuments(
+      db,
+      requests.where("uid", "in", uidChunk),
     );
-    await addQueryDocuments(
-      refs,
-      requests.where("callerUid", "in", uidChunk).select(),
+    await deleteQueryDocuments(
+      db,
+      requests.where("callerUid", "in", uidChunk),
     );
   }
 
@@ -133,16 +127,15 @@ export async function deleteOrganizationFirestoreData(
   // a prefix with another member's UID.
   for (const uid of memberUids) {
     const prefix = `${uid}_`;
-    await addQueryDocuments(
-      refs,
+    await deleteQueryDocuments(
+      db,
       requests
         .where(FieldPath.documentId(), ">=", prefix)
-        .where(FieldPath.documentId(), "<=", `${prefix}\uf8ff`)
-        .select(),
+        .where(FieldPath.documentId(), "<=", `${prefix}\uf8ff`),
     );
   }
 
-  await deleteDocuments(db, refs.values());
+  await deleteDocuments(db, [db.collection("organization_settings").doc(organizationId)]);
 }
 
 /**

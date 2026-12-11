@@ -23,6 +23,8 @@ class _ScriptedReturnsRepository implements ReturnsRepository {
   >
   pageReads = [];
   final List<ReturnQueue?> countReads = [];
+  final cursors = <String?>[];
+  bool useCursor = false;
   bool failSubmit = false;
   ReturnStatusCounts counts = const ReturnStatusCounts(
     pending: 7,
@@ -41,9 +43,11 @@ class _ScriptedReturnsRepository implements ReturnsRepository {
     ReturnStatus? status,
     String? query,
     int offset = 0,
+    String? cursor,
     int limit = defaultPageSize,
   }) async {
     pageReads.add((status: status, query: query, queue: queue, offset: offset));
+    cursors.add(cursor);
     final matches = rows
         .where((r) => status == null || r.status == status)
         .where(
@@ -54,10 +58,13 @@ class _ScriptedReturnsRepository implements ReturnsRepository {
         )
         .toList();
     await gate?.future;
+    final end = offset + limit;
     return PageResult(
       items: matches.skip(offset).take(limit).toList(),
-      total: matches.length,
+      total: cursor == null ? matches.length : 0,
       offset: offset,
+      usesCursor: useCursor,
+      nextCursor: useCursor && end < matches.length ? 'after-$end' : null,
     );
   }
 
@@ -153,6 +160,23 @@ void main() {
     repository: repository,
     pageSize: pageSize,
     searchDebounce: Duration.zero,
+  );
+
+  test(
+    'uses the server cursor and retains the count from the first page',
+    () async {
+      repository = _ScriptedReturnsRepository([
+        _item('one', ReturnStatus.pending),
+        _item('two', ReturnStatus.pending),
+      ])..useCursor = true;
+      controller = create(pageSize: 1);
+      await controller.loadReturns(access: access);
+      expect(controller.hasMore, isTrue);
+      await controller.loadMore();
+      expect(repository.cursors, [null, 'after-1']);
+      expect(controller.matchingCount, 2);
+      expect(controller.hasMore, isFalse);
+    },
   );
 
   setUp(() {

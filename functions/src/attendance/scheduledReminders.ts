@@ -3,9 +3,10 @@ import { logger } from "firebase-functions/v2";
 import { select } from "../data/sql";
 import type { SqlExecutor } from "../db/executor";
 import * as msg from "../notifications/messages";
-import type { Notifier } from "../notifications/push";
+import type { PushMessage } from "../notifications/messages";
+import { queueReminder } from "../notifications/reminderOutbox";
 import { recipientFor, type Recipient } from "../notifications/recipients";
-import { workDateString } from "../time/workDate";
+import { workDateStart, workDateString } from "../time/workDate";
 import { weeklyDaysOffFrom } from "../util/weeklyDaysOff";
 import { ENTRIES, SESSION_STATE } from "./attendanceStore";
 import { DEFAULT_ATTENDANCE_TIMING } from "./sessionPolicy";
@@ -22,8 +23,8 @@ export const REMINDER_LOOKBACK_MINUTES = 15;
 
 /** The reminders that exist: a shift starting, and an accepted overtime window starting. */
 export type ScheduledReminder =
-  | { kind: "shiftStart"; employeeUid: string; startAt: Date; shiftDate: string }
-  | { kind: "overtimeStart"; employeeUid: string; startAt: Date; endAt: Date; requestId: string };
+  | { kind: "shiftStart"; employeeUid: string; startAt: Date; shiftDate: string; organizationId?: string }
+  | { kind: "overtimeStart"; employeeUid: string; startAt: Date; endAt: Date; requestId: string; organizationId?: string };
 
 /** What makes one reminder the same as another, so it is only ever sent once. */
 export function reminderKey(reminder: ScheduledReminder): string {
@@ -35,6 +36,7 @@ export function reminderKey(reminder: ScheduledReminder): string {
 /** An employee with the schedule versions that could put a shift near [now]. */
 export interface ScheduledEmployee {
   uid: string;
+  organizationId?: string;
   spans: readonly ScheduleSpan[];
 }
 
@@ -57,7 +59,13 @@ export function shiftStartsDue(
       if (!window) continue;
       const start = window.startAt.getTime();
       if (start > since && start <= now.getTime()) {
-        due.push({ kind: "shiftStart", employeeUid: employee.uid, startAt: window.startAt, shiftDate: date });
+        due.push({
+          kind: "shiftStart",
+          employeeUid: employee.uid,
+          startAt: window.startAt,
+          shiftDate: date,
+          ...(employee.organizationId ? { organizationId: employee.organizationId } : {}),
+        });
       }
     }
   }
@@ -72,15 +80,14 @@ export interface ReminderChecks {
   onLeave(reminder: ScheduledReminder): Promise<boolean>;
 }
 
-/** Remembers which reminders went out. `claim` is true only the first time for [id]. */
-export interface ReminderLedger {
-  claim(id: string): Promise<boolean>;
-}
-
 export interface ReminderDelivery {
   checks: ReminderChecks;
-  ledger: ReminderLedger;
-  notifier: Notifier;
+  submit(
+    id: string,
+    recipients: readonly Recipient[],
+    message: PushMessage,
+    organizationId?: string,
+  ): Promise<boolean>;
   recipients(uid: string): Promise<Recipient[]>;
 }
 
@@ -101,7 +108,6 @@ export async function deliverReminders(
             reminder.kind === "shiftStart" ? delivery.checks.onLeave(reminder) : Promise.resolve(false),
           ]);
           if (checkedIn || onLeave) return null;
-          if (!(await delivery.ledger.claim(reminderKey(reminder)))) return null;
           const recipients = await delivery.recipients(reminder.employeeUid);
           return { reminder, recipients };
         } catch (error) {
@@ -116,8 +122,9 @@ export async function deliverReminders(
         const message = item.reminder.kind === "shiftStart"
           ? msg.shiftStarting(item.reminder.startAt)
           : msg.overtimeStarting(item.reminder.startAt, item.reminder.endAt, item.reminder.requestId);
-        await delivery.notifier.notify(item.recipients, message);
-        sent++;
+        if (await delivery.submit(reminderKey(item.reminder), item.recipients, message, item.reminder.organizationId)) {
+          sent++;
+        }
       } catch (error) {
         logger.error("Scheduled reminder failed", { kind: item.reminder.kind, error: String(error) });
       }
@@ -128,31 +135,27 @@ export async function deliverReminders(
 
 // ------------------------------------------------------------ real sources
 
-/** Ledger in Firestore: one document per reminder, created once. */
-export const SCHEDULED_REMINDERS = "scheduled_reminders";
-
-export function firestoreLedger(firestore: Firestore, now: Date): ReminderLedger {
-  return {
-    async claim(id) {
-      try {
-        await firestore.collection(SCHEDULED_REMINDERS).doc(id).create({ sentAt: Timestamp.fromDate(now) });
-        return true;
-      } catch (error) {
-        // 6 is gRPC ALREADY_EXISTS: an earlier run announced it.
-        if ((error as { code?: number }).code === 6) return false;
-        throw error;
-      }
-    },
-  };
+/** Active employees (and Branch Managers whose organization takes their attendance) with schedules near [now]. */
+export function shiftReminderDateRanges(now: Date): { day: string; first: number; last: number }[] {
+  const since = now.getTime() - REMINDER_LOOKBACK_MINUTES * MINUTE_MS;
+  const today = workDateString(now);
+  const firstDay = workDateString(new Date(since));
+  return [...new Set([firstDay, today])].map((day) => {
+    const midnight = workDateStart(day).getTime();
+    return {
+      day,
+      first: Math.max(0, Math.floor((since - midnight) / MINUTE_MS)),
+      last: Math.min(1439, Math.floor((now.getTime() - midnight) / MINUTE_MS)),
+    };
+  });
 }
 
-/** Active employees (and Branch Managers whose organization takes their attendance) with schedules near [now]. */
 async function loadScheduledEmployees(
   db: SqlExecutor,
   firestore: Firestore,
   now: Date,
 ): Promise<ScheduledEmployee[]> {
-  const today = workDateString(now);
+  const ranges = shiftReminderDateRanges(now);
   const rows = await select<{
     uid: string;
     role: string;
@@ -170,14 +173,21 @@ async function loadScheduledEmployees(
                  ELSE to_char(h.effective_to, 'YYYY-MM-DD') END AS "effectiveTo",
             h.shift_hours AS "shiftHours", h.daily_work_hours AS "dailyWorkHours",
             h.weekly_days_off AS "weeklyDaysOff"
-       FROM organization_member m
+       FROM unnest($1::date[], $2::smallint[], $3::smallint[]) AS due(day, first, last)
+       JOIN employee_schedule_history h
+         ON workaxis_shift_start_minute(h.shift_hours) BETWEEN due.first AND due.last
+        AND h.effective_from <= due.day AND (h.effective_to IS NULL OR h.effective_to > due.day)
+       JOIN organization_member m ON m.id = h.member_id
        JOIN organization o ON o.id = m.organization_id AND o.status = 'active'
-       JOIN employee_schedule_history h ON h.member_id = m.id
       WHERE m.status = 'active' AND m.auth_uid IS NOT NULL
         AND m.role IN ('employee', 'branchManager')
-        AND h.effective_from <= $2::date
-        AND (h.effective_to IS NULL OR h.effective_to > $1::date)`,
-    [addDays(today, -1), today],
+        AND NOT (EXTRACT(DOW FROM due.day)::smallint = ANY(h.weekly_days_off))
+        AND NOT EXISTS (
+          SELECT 1 FROM employee_schedule_history newer
+           WHERE newer.member_id = h.member_id AND newer.effective_from > h.effective_from
+             AND newer.effective_from <= due.day AND (newer.effective_to IS NULL OR newer.effective_to > due.day)
+        )`,
+    [ranges.map((r) => r.day), ranges.map((r) => r.first), ranges.map((r) => r.last)],
   );
 
   const managerAttendance = new Map<string, boolean>();
@@ -190,27 +200,27 @@ async function loadScheduledEmployees(
     }
   }
 
-  const byUid = new Map<string, ScheduleSpan[]>();
+  const byUid = new Map<string, { organizationId: string; spans: ScheduleSpan[] }>();
   for (const row of rows) {
     if (row.role === "branchManager" && managerAttendance.get(row.organizationId) !== true) continue;
-    const spans = byUid.get(row.uid) ?? [];
-    spans.push({
+    const entry = byUid.get(row.uid) ?? { organizationId: row.organizationId, spans: [] };
+    entry.spans.push({
       effectiveFrom: row.effectiveFrom,
       effectiveTo: row.effectiveTo,
       shiftHours: row.shiftHours,
       dailyWorkHours: Number(row.dailyWorkHours),
       weeklyDaysOff: weeklyDaysOffFrom(row.weeklyDaysOff),
     });
-    byUid.set(row.uid, spans);
+    byUid.set(row.uid, entry);
   }
-  return [...byUid].map(([uid, spans]) => ({ uid, spans }));
+  return [...byUid].map(([uid, entry]) => ({ uid, organizationId: entry.organizationId, spans: entry.spans }));
 }
 
 /** Accepted overtime windows that started within the lookback. */
 async function loadOvertimeStarts(db: SqlExecutor, now: Date): Promise<ScheduledReminder[]> {
-  const rows = await select<{ id: string; uid: string; startAt: Date | string; endAt: Date | string }>(
+  const rows = await select<{ id: string; uid: string; organizationId: string; startAt: Date | string; endAt: Date | string }>(
     db,
-    `SELECT r.id, r.employee_uid AS uid, r.start_at AS "startAt", r.end_at AS "endAt"
+    `SELECT r.id, r.employee_uid AS uid, r.organization_id AS "organizationId", r.start_at AS "startAt", r.end_at AS "endAt"
        FROM overtime_request r
        JOIN organization_member m
          ON m.auth_uid = r.employee_uid AND m.organization_id = r.organization_id AND m.status = 'active'
@@ -221,6 +231,7 @@ async function loadOvertimeStarts(db: SqlExecutor, now: Date): Promise<Scheduled
   return rows.map((row) => ({
     kind: "overtimeStart" as const,
     employeeUid: row.uid,
+    organizationId: row.organizationId,
     startAt: new Date(row.startAt),
     endAt: new Date(row.endAt),
     requestId: row.id,
@@ -281,7 +292,6 @@ function realChecks(db: SqlExecutor, firestore: Firestore): ReminderChecks {
 export async function sendScheduledReminders(
   db: SqlExecutor,
   firestore: Firestore,
-  notifier: Notifier,
   now: Date,
 ): Promise<number> {
   const [employees, overtime] = await Promise.all([
@@ -290,8 +300,8 @@ export async function sendScheduledReminders(
   ]);
   return deliverReminders([...shiftStartsDue(employees, now), ...overtime], {
     checks: realChecks(db, firestore),
-    ledger: firestoreLedger(firestore, now),
-    notifier,
+    submit: (id, recipients, message, organizationId) =>
+      queueReminder(firestore, id, { kind: "message", recipients, message, organizationId }, now),
     recipients: (uid) => recipientFor(db, uid),
   });
 }

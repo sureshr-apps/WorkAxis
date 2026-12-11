@@ -28,3 +28,12 @@ abstract interface class AttendanceRepository {
     required GroupAttendanceRequest request,
   });
 }
+
+abstract interface class ProgressiveAttendanceRepository {
+  Stream<List<AttendanceEntry>> loadAttendancePages({
+    required UserAccessContext access,
+    required DateTime date,
+    String? activeBranchId,
+    String? employeeId,
+  });
+}

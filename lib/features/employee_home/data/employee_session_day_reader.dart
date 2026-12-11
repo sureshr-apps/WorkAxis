@@ -63,6 +63,15 @@ class SessionDay {
   /// The session shown in the hero card: the open one, else the latest.
   SessionDayEntry? get current =>
       openEntry ?? (entries.isEmpty ? null : entries.last);
+
+  SessionDay withCommittedEntry(SessionDayEntry entry) {
+    final key = entry.workDateKey ?? dayKey;
+    final updated = [
+      if (key == dayKey) ...entries.where((other) => other.id != entry.id),
+      entry,
+    ]..sort(EmployeeSessionDayReader._byCheckIn);
+    return SessionDay(dayKey: key, entries: updated);
+  }
 }
 
 /// Reads the signed-in user's [SessionDay]. The open session is looked up on
@@ -81,8 +90,7 @@ class EmployeeSessionDayReader {
     final todayKey = BusinessTime.keyOfInstant(_now());
     final openFuture = _openEntry(uid);
     final todayFuture = _entriesOn(uid, todayKey);
-    final open = await openFuture;
-    final today = await todayFuture;
+    final (open, today) = await (openFuture, todayFuture).wait;
 
     final openKey = open?.workDateKey;
     if (open == null || openKey == null || openKey == todayKey) {

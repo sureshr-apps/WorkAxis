@@ -31,3 +31,11 @@ abstract interface class EmployeeHomeRepository {
     String? selfieLocalPath,
   });
 }
+
+/// Publishes punch controls before optional dashboard widgets finish loading.
+abstract interface class ProgressiveEmployeeHomeRepository {
+  Stream<EmployeeHomeSummary> loadHomeSummaries({
+    required UserAccessContext access,
+    required bool requestLocationPermission,
+  });
+}

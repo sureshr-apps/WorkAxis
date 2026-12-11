@@ -23,8 +23,16 @@ class SqlConnectAccessRepository implements AccessRepository {
   @override
   Future<UserAccessContext> resolveCurrentUserAccess(AppUser user) async {
     try {
-      final member = await _requireMember(user);
-      final branches = await _branchesFor(user.role, member);
+      final source = _dataSource;
+      final combined = source is CombinedAccessRemoteDataSource
+          ? await (source as CombinedAccessRemoteDataSource).fetchMyAccess()
+          : null;
+      final member = _requireMember(
+        user,
+        combined == null ? await source.fetchMyMember() : combined.member,
+      );
+      final branches =
+          combined?.branches ?? await _branchesFor(user.role, member);
       return AccessResolver.resolve(
         user: user,
         organization: member.organization,
@@ -64,12 +72,16 @@ class SqlConnectAccessRepository implements AccessRepository {
     }
   }
 
-  Future<AccessMemberRecord> _requireMember(AppUser user) async {
-    final member = await _dataSource.fetchMyMember();
+  AccessMemberRecord _requireMember(AppUser user, AccessMemberRecord? member) {
     if (member == null) {
       throw const AccessResolutionException(
         'No membership record for the signed-in user',
         userMessage: 'Your account is not set up yet. Please contact your administrator.',
+      );
+    }
+    if (!_isCaller(member, user.id)) {
+      throw const AccessDeniedException(
+        'Membership does not match the signed-in user.',
       );
     }
     if (member.role == null || member.role != user.role) {

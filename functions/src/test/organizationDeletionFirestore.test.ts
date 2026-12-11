@@ -6,6 +6,7 @@ import {
   deleteIdentitySyncJobs,
   deleteOrganizationFirestoreData,
   deleteProvisioningRequestsForMember,
+  ORGANIZATION_DELETE_PAGE_SIZE,
 } from "../organizations/organizationDeletionFirestore";
 
 type Filter = {
@@ -15,6 +16,7 @@ type Filter = {
 };
 
 class MemoryFirestore {
+  readonly readSizes: number[] = [];
   private readonly collections = new Map<
     string,
     Map<string, Record<string, unknown>>
@@ -70,6 +72,7 @@ class MemoryQuery {
     protected readonly firestore: MemoryFirestore,
     protected readonly collectionName: string,
     filters: Filter[] = [],
+    private readonly maxDocuments = Infinity,
   ) {
     this.filters = filters;
   }
@@ -79,11 +82,15 @@ class MemoryQuery {
     return new MemoryQuery(this.firestore, this.collectionName, [
       ...this.filters,
       { field: fieldName, operator, value },
-    ]);
+    ], this.maxDocuments);
   }
 
   select(..._fields: string[]) {
     return this;
+  }
+
+  limit(maxDocuments: number) {
+    return new MemoryQuery(this.firestore, this.collectionName, this.filters, maxDocuments);
   }
 
   async get() {
@@ -105,8 +112,10 @@ class MemoryQuery {
           }
         }),
     );
+    const page = docs.slice(0, this.maxDocuments);
+    this.firestore.readSizes.push(page.length);
     return {
-      docs: docs.map(([id, data]) => new MemoryDocumentSnapshot(
+      docs: page.map(([id, data]) => new MemoryDocumentSnapshot(
         new MemoryDocumentReference(this.collectionName, id),
         data,
       )),
@@ -200,6 +209,17 @@ it("deletes org-scoped documents and current/legacy provisioning records", async
     "u20_other-caller-request",
     "unrelated-request",
   ]);
+});
+
+it("uses bounded delete batches and leaves another tenant intact", async () => {
+  const db = new MemoryFirestore();
+  for (let index = 0; index < 2 * ORGANIZATION_DELETE_PAGE_SIZE + 1; index++) {
+    db.seed("attendance_entries", `entry-${index}`, { organizationId: "org-1" });
+  }
+  db.seed("attendance_entries", "other", { organizationId: "org-2" });
+  await deleteOrganizationFirestoreData("org-1", [], db as unknown as Firestore);
+  assert.deepEqual(db.ids("attendance_entries"), ["other"]);
+  assert.deepEqual(db.readSizes.filter(Boolean), [200, 200, 1]);
 });
 
 it("releases queued identity aliases before deleting sync jobs", async () => {

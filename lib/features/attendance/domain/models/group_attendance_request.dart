@@ -13,6 +13,8 @@ class GroupAttendanceAttendee {
 
 /// Request model containing batch check-in configuration and attendee list.
 class GroupAttendanceRequest {
+  static const int maxAttendees = 200;
+
   const GroupAttendanceRequest({
     required this.branchId,
     required this.workDate,

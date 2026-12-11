@@ -9,7 +9,8 @@ import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 
 /// [AccessRemoteDataSource] backed by the data gateway
 /// (`GetMyMember`, `ListMyBranchAssignments`, `ListBranchesByOrg`).
-class SqlConnectAccessRemoteDataSource implements AccessRemoteDataSource {
+class SqlConnectAccessRemoteDataSource
+    implements AccessRemoteDataSource, CombinedAccessRemoteDataSource {
   SqlConnectAccessRemoteDataSource({required this._gateway});
 
   final DataGateway _gateway;
@@ -17,6 +18,36 @@ class SqlConnectAccessRemoteDataSource implements AccessRemoteDataSource {
   @override
   Future<AccessMemberRecord?> fetchMyMember() async {
     final data = await _gateway.call('GetMyMember');
+    return _member(data);
+  }
+
+  @override
+  Future<({AccessMemberRecord? member, List<BranchSummary> branches})>
+  fetchMyAccess() async {
+    final data = await _gateway.call('GetMyAccess');
+    final member = _member(data.object('memberData'));
+    final branches = data.optObject('branchData');
+    if (member == null || branches == null) {
+      return (member: member, branches: const <BranchSummary>[]);
+    }
+    final organization = member.organization;
+    final assigned = member.role == UserRole.orgAdmin && organization != null
+        ? [
+            for (final branch
+                in branches.optObjects('branches') ??
+                    const <Map<String, dynamic>>[])
+              _summary(branch, organizationId: organization.id),
+          ]
+        : [
+            for (final assignment
+                in branches.optObjects('userBranchAssignments') ??
+                    const <Map<String, dynamic>>[])
+              _summary(assignment.object('branch')),
+          ];
+    return (member: member, branches: assigned);
+  }
+
+  AccessMemberRecord? _member(Map<String, dynamic> data) {
     final member = data.objects('organizationMembers').firstOrNull;
     if (member == null) return null;
     final org = member.optObject('organization');
@@ -42,11 +73,13 @@ class SqlConnectAccessRemoteDataSource implements AccessRemoteDataSource {
   @override
   Future<List<BranchSummary>> fetchMyAssignedBranches() async {
     final data = await _gateway.call('ListMyBranchAssignments');
-    return [
-      for (final assignment in data.objects('userBranchAssignments'))
-        _summary(assignment.object('branch')),
-    ];
+    return _assignedBranches(data);
   }
+
+  List<BranchSummary> _assignedBranches(Map<String, dynamic> data) => [
+    for (final assignment in data.objects('userBranchAssignments'))
+      _summary(assignment.object('branch')),
+  ];
 
   @override
   Future<List<BranchSummary>> fetchOrganizationBranches(

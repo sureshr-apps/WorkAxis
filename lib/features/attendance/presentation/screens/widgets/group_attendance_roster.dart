@@ -50,13 +50,23 @@ class _GroupAttendanceRosterState extends State<GroupAttendanceRoster> {
                   '${form.selectedCount} of ${form.memberCount} selected',
                   style: AppTypography.bodySmall,
                 ),
+                if (form.memberCount >
+                    GroupAttendanceFormController.maxAttendees)
+                  Text(
+                    'Up to ${GroupAttendanceFormController.maxAttendees} per batch',
+                    style: AppTypography.bodySmall,
+                  ),
               ],
             ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 AppButton.outlined(
-                  text: 'Select All',
+                  text:
+                      form.memberCount <=
+                          GroupAttendanceFormController.maxAttendees
+                      ? 'Select All'
+                      : 'Fill Batch',
                   isFullWidth: false,
                   onPressed: form.selectAllUnrecorded,
                 ),
@@ -78,6 +88,12 @@ class _GroupAttendanceRosterState extends State<GroupAttendanceRoster> {
         ),
         const SizedBox(height: AppSpacing.sm),
         _body(form),
+        if (form.hasMoreMembers)
+          AppButton.outlined(
+            text: 'Load more employees',
+            isLoading: form.isLoadingMore,
+            onPressed: form.loadMoreMembers,
+          ),
       ],
     );
   }
@@ -118,7 +134,11 @@ class _GroupAttendanceRosterState extends State<GroupAttendanceRoster> {
               vertical: AppSpacing.xxs,
             ),
             activeColor: AppColors.primary,
-            onChanged: (checked) => form.toggle(member, checked == true),
+            onChanged:
+                form.isRecorded(member) ||
+                    (form.isSelectionFull && !form.isSelected(member))
+                ? null
+                : (checked) => form.toggle(member, checked == true),
             secondary: CircleAvatar(
               radius: 16,
               backgroundColor: AppColors.primaryContainer,

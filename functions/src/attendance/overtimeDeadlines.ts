@@ -81,15 +81,18 @@ export async function extendDeadlinesForOvertime(
           if (newEnd.getTime() <= scheduledEnd.toDate().getTime()) return;
 
           const timing = timingByOrg.get(organizationId) ?? attendanceTiming(undefined);
-          const deadlines = deadlinesFromEnd(checkInAt.toDate(), newEnd, timing);
           const at = (value: Date | null) => (value ? Timestamp.fromDate(value) : null);
 
           const applied = await firestore.runTransaction(async (tx) => {
             const freshState = await tx.get(state.ref);
             const freshEntry = await tx.get(entryRef);
+            const currentEnd = freshEntry.get("scheduledEndAt");
+            const freshCheckIn = freshState.get("checkInAt");
             if (
               !freshState.exists || freshState.get("activeEntryId") !== entryId ||
-              freshState.get("limitFlagged") === true || freshEntry.get("checkOutAt")
+              freshState.get("limitFlagged") === true || freshEntry.get("checkOutAt") ||
+              !(currentEnd instanceof Timestamp) || !(freshCheckIn instanceof Timestamp) ||
+              newEnd.getTime() <= currentEnd.toMillis()
             ) {
               return false;
             }
@@ -97,6 +100,8 @@ export async function extendDeadlinesForOvertime(
             // have stay as they were.
             const reminderSent = freshState.get("reminderSent") === true;
             const overdueFlagged = freshState.get("overdueFlagged") === true;
+            if (reminderSent && overdueFlagged) return false;
+            const deadlines = deadlinesFromEnd(freshCheckIn.toDate(), newEnd, timing);
             tx.update(state.ref, {
               ...(reminderSent ? {} : {
                 checkoutReminderAt: at(deadlines.reminderAt),

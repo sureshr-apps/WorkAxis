@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { Actor } from "../auth/roles";
 import {
   assertNoActiveOffSiteShift,
+  healOffSiteHours,
   hoursBetween,
   latestCheckedOutEntry,
   offSiteEntryData,
@@ -28,6 +29,14 @@ function run(db: FakeDb, actor: Actor, op: string, vars: Record<string, unknown>
 }
 
 describe("off-site hours", () => {
+  it("backs off an unrecoverable row so it cannot occupy every repair batch", async () => {
+    const db = new FakeDb().when("attendance_retry_at <= now()", [{ id: "missing-source" }]);
+    assert.equal(await healOffSiteHours(db, {} as Firestore), 0);
+    const retry = db.calls.find((call) => call.sql.includes("attendance_retry_count + 1"));
+    assert.deepEqual(retry?.params, ["missing-source"]);
+    assert.match(retry!.sql, /power\(2/);
+    assert.match(retry!.sql, /attendance_entry_id IS NULL/);
+  });
   it("finds the session the employee just checked out of at that branch", () => {
     const entries = [
       { id: "old", data: { organizationId: "o1", branchId: "b1", checkOutAt: stamp("2026-11-23T14:00:00") } },

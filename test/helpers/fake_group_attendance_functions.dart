@@ -10,12 +10,14 @@ class FakeGroupAttendanceFunctions implements CallableFunctions {
     this.organizationId = 'org-acme',
     this.actorId = 'user-bm-01',
     this.employeeNames = const {},
+    this.returnCommittedEntries = false,
   });
 
   final FirebaseFirestore firestore;
   final String organizationId;
   final String actorId;
   final Map<String, String> employeeNames;
+  final bool returnCommittedEntries;
   final List<Map<String, dynamic>> calls = [];
 
   @override
@@ -30,7 +32,33 @@ class FakeGroupAttendanceFunctions implements CallableFunctions {
     final ids = List<String>.from(payload['employeeIds'] as List);
     final key = payload['workDate'] as String;
     final date = DateTime.parse(key);
-    final entryIds = [for (final uid in ids) '${uid}_$key'];
+    final entryIds = [
+      for (final uid in ids)
+        if (returnCommittedEntries)
+          '${uid}_${key}_${actorId}_${payload['requestId']}'
+        else
+          '${uid}_$key',
+    ];
+    if (returnCommittedEntries) {
+      return {
+        'entryIds': entryIds,
+        'entries': [
+          for (var i = 0; i < ids.length; i++)
+            {
+              'id': entryIds[i],
+              'organizationId': organizationId,
+              'branchId': payload['branchId'],
+              'employeeId': ids[i],
+              'employeeName': employeeNames[ids[i]] ?? 'Name ${ids[i]}',
+              'workDateString': key,
+              'status': payload['status'],
+              'reviewStatus': 'none',
+              'checkInAt': payload['checkInAt'],
+              'source': 'manager-group',
+            },
+        ],
+      };
+    }
     final all = await firestore
         .collection('attendance_entries')
         .where('workDateString', isEqualTo: key)

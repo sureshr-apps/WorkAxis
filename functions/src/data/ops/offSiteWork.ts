@@ -1,6 +1,7 @@
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { logger } from "firebase-functions/v2";
+import { lockAttendanceTransitions } from "../../attendance/attendanceTransitionLock";
 import { denied, invalid, precondition } from "../../errors";
 import { hoursBetween, recordOffSiteHours, requireCheckedOutSession } from "../../attendance/offSiteHours";
 import type { Actor } from "../../auth/roles";
@@ -458,6 +459,7 @@ export const offSiteWorkOps: OperationRegistry = {
         throw denied("This assignment has changed. Refresh it and try again.");
       }
       if (eventType === "started" && current.finishWithoutReturn) {
+        await lockAttendanceTransitions(tx, [actor.uid]);
         // Continues a shift already worked: the employee must have checked out.
         const source = await requireCheckedOutSession(
           getFirestore(), actor.uid, current.organizationId, current.branchId, new Date(),

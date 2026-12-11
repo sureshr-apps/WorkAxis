@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Actor } from "../../auth/roles";
 import type { SqlExecutor } from "../../db/executor";
 import { denied, invalid, notFound } from "../../errors";
@@ -86,8 +87,8 @@ interface NewReturn {
   creationLine?: number;
 }
 
-async function insertReturn(db: SqlExecutor, actor: Actor, r: NewReturn) {
-  return insertReturningId(db, "return_record", [
+function returnValues(actor: Actor, r: NewReturn): [string, unknown][] {
+  return [
     ["id", r.id ?? raw("gen_random_uuid()::text")],
     ["organization_id", r.organizationId],
     ["branch_id", r.branchId],
@@ -111,7 +112,31 @@ async function insertReturn(db: SqlExecutor, actor: Actor, r: NewReturn) {
     ["creation_line", r.creation ? r.creationLine : undefined],
     ["creation_fingerprint", r.creation?.fingerprint],
     ["created_at", raw("now()")],
-  ]);
+  ];
+}
+
+async function insertReturn(db: SqlExecutor, actor: Actor, r: NewReturn) {
+  return insertReturningId(db, "return_record", returnValues(actor, r));
+}
+
+async function insertReturnLines(db: SqlExecutor, actor: Actor, records: NewReturn[]): Promise<{ id: string }[]> {
+  if (records.length === 1) return [await insertReturn(db, actor, records[0])];
+  const lines = records.map((record) => ({ ...record, id: randomUUID() }));
+  const params: unknown[] = [];
+  const columns = returnValues(actor, lines[0]).map(([column]) => column);
+  const values = lines.map((line) => {
+    const placeholders = returnValues(actor, line).map(([column, value]) => {
+      if (column === "created_at") return "now()";
+      if (value === undefined) return "DEFAULT";
+      return `$${params.push(value)}`;
+    });
+    return `(${placeholders.join(", ")})`;
+  });
+  await db.query(
+    `INSERT INTO return_record (${columns.join(", ")}) VALUES ${values.join(", ")}`,
+    params,
+  );
+  return lines.map(({ id }) => ({ id }));
 }
 
 /** Active branch of the actor's organization, else the original check message. */
@@ -356,10 +381,7 @@ async function submitLines(
     if (!me) throw notFound("Member not found.");
     submitterName = me.fullName;
     await requireActiveBranchOf(tx, branchId, orgId);
-    const inserted: { id: string }[] = [];
-    for (const [index, line] of lines.entries()) {
-      inserted.push(
-        await insertReturn(tx, actor, {
+    return insertReturnLines(tx, actor, lines.map((line, index) => ({
           ...header,
           ...line,
           organizationId: orgId,
@@ -370,10 +392,7 @@ async function submitLines(
           amount: line.quantity,
           creation,
           creationLine: index,
-        }),
-      );
-    }
-    return inserted;
+    })));
   }));
   const name = submitterName as string | null;
   // Only a new submission notifies; a retried one finds the first attempt's rows.
@@ -429,9 +448,37 @@ async function returnScope(
 }
 
 /** Newest business return date first (legacy rows use their creation day). */
-const RETURN_ORDER =
-  "COALESCE(r.return_date, (r.created_at AT TIME ZONE 'Asia/Kolkata')::date) DESC, " +
-  "r.created_at DESC, r.id DESC";
+const RETURN_DAY = "COALESCE(r.return_date, (r.created_at AT TIME ZONE 'Asia/Kolkata')::date)";
+const RETURN_ORDER = `${RETURN_DAY} DESC, r.created_at DESC, r.id DESC`;
+const cursorColumns = `to_char(${RETURN_DAY}, 'YYYY-MM-DD') AS "cursorDay",
+  to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt"`;
+
+function decodeReturnCursor(value: string): [string, string, string] {
+  try {
+    const cursor: unknown = JSON.parse(Buffer.from(value, "base64url").toString());
+    if (Array.isArray(cursor) && cursor.length === 3) {
+      const [day, createdAt, id] = cursor;
+      if (typeof createdAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(createdAt)
+          && Number.isFinite(Date.parse(createdAt)) && typeof id === "string" && id.length > 0 && id.length <= 200) {
+        return [parseDate(day, "cursor day"), createdAt, id];
+      }
+    }
+  } catch {
+    // All malformed cursors use the same client error.
+  }
+  throw invalid("Invalid returns cursor. Refresh the list and try again.");
+}
+
+function returnPage(rows: Row[], more: boolean) {
+  const last = rows.at(-1);
+  const nextCursor = more && typeof last?.cursorDay === "string" && typeof last.cursorCreatedAt === "string"
+    ? Buffer.from(JSON.stringify([last.cursorDay, last.cursorCreatedAt, last.id])).toString("base64url")
+    : null;
+  return {
+    returnRecords: rows.map(({ cursorDay: _day, cursorCreatedAt: _created, ...row }) => nestBranchRef(row)),
+    nextCursor,
+  };
+}
 
 /** One page of a scope, optionally narrowed by status and search text. */
 async function listReturns(
@@ -454,15 +501,27 @@ async function listReturns(
       ],
       optText(vars, "query", 100),
     );
+  const cursor = optString(vars, "cursor", 1, 550);
+  const columns = `${scope.columns}, ${cursorColumns}`;
+  if (cursor) {
+    const [day, createdAt, id] = decodeReturnCursor(cursor);
+    const q = scope.q;
+    q.and(`(${RETURN_DAY}, r.created_at, r.id) <
+      (${q.bind(day)}::date, ${q.bind(createdAt)}::timestamptz, ${q.bind(id)}::text)`);
+    const rows = await select<Row>(db,
+      `SELECT ${columns} FROM ${scope.from} ${q.where}
+       ORDER BY ${RETURN_ORDER} LIMIT ${q.bind(limit + 1)}`, q.params);
+    return returnPage(rows.slice(0, limit), rows.length > limit);
+  }
   const { rows, total } = await paged<Row>(db, {
-    columns: scope.columns,
+    columns,
     from: scope.from,
     q: scope.q,
     orderBy: RETURN_ORDER,
     limit,
     offset,
   });
-  return { returnRecords: rows.map(nestBranchRef), total };
+  return { ...returnPage(rows, offset + rows.length < (total[0]?._count ?? 0)), total };
 }
 
 export const returnsOps: OperationRegistry = {

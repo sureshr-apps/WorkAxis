@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:workaxis/core/backend/data_gateway.dart';
+import 'package:workaxis/core/backend/firestore_pages.dart';
 import 'package:workaxis/core/errors/backend_error_mapper.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/attendance/data/attendance_entry_mapper.dart';
@@ -36,19 +37,18 @@ class FirestoreAttendanceExceptionsRepository
   }) async {
     final uid = AttendanceExceptionsScope.requester(access);
     try {
-      final snapshot = await _firestore
+      final query = _firestore
           .collection('attendance_entries')
           .where('employeeId', isEqualTo: uid)
           .where('checkoutStatus', whereIn: const ['missing', 'late'])
-          .orderBy('workDateString', descending: true)
-          .limit(maxPerQuery)
-          .get();
-      final entries =
-          snapshot.docs
-              .map((d) => AttendanceEntryMapper.fromData(d.id, d.data()))
-              .where((e) => e.canRequestCheckoutCorrection)
-              .toList()
-            ..sort((a, b) => b.workDate.compareTo(a.workDate));
+          .orderBy('workDateString', descending: true);
+      final entries = <AttendanceEntry>[];
+      await for (final page in firestorePages(query, pageSize: maxPerQuery)) {
+        for (final doc in page) {
+          final entry = AttendanceEntryMapper.fromData(doc.id, doc.data());
+          if (entry.canRequestCheckoutCorrection) entries.add(entry);
+        }
+      }
       return List.unmodifiable(entries);
     } catch (e, st) {
       throw mapBackendError(e, st);
@@ -97,17 +97,26 @@ class FirestoreAttendanceExceptionsRepository
       if (scope.branchId != null) {
         query = query.where('branchId', isEqualTo: scope.branchId);
       }
-      final snapshot = await query.limit(maxPerQuery).get();
-      final corrections =
-          snapshot.docs
-              .map((d) => CheckoutCorrectionMapper.fromData(d.id, d.data()))
-              .where((c) => c.employeeId != access.user.id)
-              .toList()
-            ..sort(
-              (a, b) => (a.createdAt ?? a.requestedCheckOutAt).compareTo(
-                b.createdAt ?? b.requestedCheckOutAt,
-              ),
-            );
+      final corrections = <CheckoutCorrection>[];
+      await for (final page in firestorePages(
+        query.orderBy(FieldPath.documentId),
+        pageSize: maxPerQuery,
+      )) {
+        for (final doc in page) {
+          final correction = CheckoutCorrectionMapper.fromData(
+            doc.id,
+            doc.data(),
+          );
+          if (correction.employeeId != access.user.id) {
+            corrections.add(correction);
+          }
+        }
+      }
+      corrections.sort(
+        (a, b) => (a.createdAt ?? a.requestedCheckOutAt).compareTo(
+          b.createdAt ?? b.requestedCheckOutAt,
+        ),
+      );
       return List.unmodifiable(corrections);
     } catch (e, st) {
       throw mapBackendError(e, st);

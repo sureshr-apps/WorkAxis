@@ -78,7 +78,7 @@ Errors are `HttpsError` codes; internal details are never returned:
 | `setOrganizationStatus` | `{organizationId, status}` | `{organizationId, status, membersUpdated, membersFailed}` | platform roles |
 | `resolveLoginIdentifier` | `{identifier}` | `{email}` | unauthenticated |
 | `getAttendanceSelfiePolicy` | `{}` | `{requireAttendanceSelfie, requireGeolocation, allowBreaks, defaultGeofenceRadiusMeters}` | Employee |
-| `recordAttendancePunch` | `{kind: 'checkIn'\|'checkOut'\|'breakStart'\|'breakEnd', branchId, latitude?, longitude?, accuracyMeters?, selfiePath?}` | `{entryId, kind, recordedAt, workDate, distanceMeters: number \| null}` | Employee |
+| `recordAttendancePunch` | `{kind: 'checkIn'\|'checkOut'\|'breakStart'\|'breakEnd', branchId, requestId?, latitude?, longitude?, accuracyMeters?, selfiePath?}` | `{entryId, kind, recordedAt, workDate, distanceMeters, entry}` | Eligible Employee or Branch Manager |
 | `createKioskPairingToken` | `{branchId}` | `{token, expiresAt, branchId}` | Org Admin of the org, Branch Manager of the branch |
 
 #### Optional employee profile fields: omit vs null
@@ -128,7 +128,9 @@ Details:
   new break starts but still allows an employee to resume an already-open break.
   Each check-in creates a new `attendance_entries` document (several sessions
   per day are allowed, one open at a time) and the punch callable enforces the
-  check-in/break/check-out state machine.
+  check-in/break/check-out state machine. The optional UUID `requestId` is
+  stable across retries of a punch. A receipt written in the attendance
+  transaction returns the committed entry and rejects reuse for a different kind.
   Entries gain `breaks: [{startAt, endAt?, startSelfiePath?, endSelfiePath?}]`
   and optional `checkInSelfiePath` / `checkOutSelfiePath`. When the
   organization's `requireAttendanceSelfie` setting is enabled, every
@@ -242,6 +244,8 @@ as before.
 | Operation | Who may call | Key vars | Response keys |
 | --- | --- | --- | --- |
 | `GetMyMember` | Any signed-in member (own record) | none | `organizationMembers` |
+| `GetMyAccess` | Any signed-in member (own record and scoped branches) | none | `{memberData, branchData}` |
+| `GetDirectoryProfiles` | Org Admin or Branch Manager within branch scope | `{orgId, branchId?, uids}` | `profiles` with display photo and designation |
 | `ListMembersByOrg` | Platform; Org Admin | `orgId` | `organizationMembers` |
 | `ListMembersByOrgPaged` | Platform; Org Admin | `orgId`, `nameContains`, `status`, `role` | `organizationMembers`, `total` |
 | `ListMembersByBranchPaged` | Org Admin of its org; BM assigned (platform excluded) | `branchId`, `nameContains`, `status` | `userBranchAssignments`, `total` |
@@ -541,7 +545,7 @@ The instance is a shared `db-f1-micro`, so keep `DB_POOL_MAX` at 3 and
 
 ## Trusted group attendance and branch saves
 
-`recordGroupAttendance` accepts `{ requestId, branchId, workDate: "YYYY-MM-DD", checkInAt: ISO-with-timezone, employeeIds, status: "present"|"late", shiftName, note? }` and returns `{ entryIds }`. Only an active Org Admin of the branch organization or its assigned Branch Manager may call it. Every attendee is resolved from SQL and must be an active employee assigned to that branch. The canonical UID/date records and batch fingerprint commit together; replaying an identical request is safe. Client attendance/audit creates are denied.
+`recordGroupAttendance` accepts `{ requestId, branchId, workDate: "YYYY-MM-DD", checkInAt: ISO-with-timezone, employeeIds, status: "present"|"late", shiftName, note? }` and returns `{ entryIds, entries }`. Only an active Org Admin of the branch organization or its assigned Branch Manager may call it. Each batch accepts up to 200 active employees assigned to the branch. The session records and batch fingerprint commit together. Replaying an identical request returns the recorded batch. Client attendance and audit creates are denied.
 
 `saveBranch` accepts branch fields plus `managerIds`; creates also require a stable `requestId`. The authenticated Org Admin's organization is derived server-side. Coordinates may both be null to clear them. Branch fields and manager assignments commit in a SQL transaction with precondition checks; generated creation keys/fingerprints make lost-response retries safe. Response: `{ id, code, projectionPending }`. Direct Add/Create/UpdateBranch mutations are closed to clients. A pending projection is retried by the identity reconciliation worker.
 

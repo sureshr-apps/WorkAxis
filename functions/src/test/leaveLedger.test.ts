@@ -41,6 +41,15 @@ const unpaidDates = (ledger: ReturnType<typeof leaveLedger>) =>
   ledger.filter((d) => !d.paid).map((d) => d.date);
 
 describe("leave ledger", () => {
+  it("clips a long approved request at the payroll cutoff and retains prior allowance use", () => {
+    const ledger = leaveLedger(input({
+      joiningDate: "2026-01-01",
+      leaves: [leave("2025-12-01", "3000-12-31")],
+    }), "2026-01-05");
+    assert.deepEqual(paidDates(ledger), ["2026-01-01", "2026-01-02"]);
+    assert.deepEqual(unpaidDates(ledger), ["2026-01-03", "2026-01-05"]);
+  });
+
   it("pays leave within the yearly allowance and deducts the rest, earliest first", () => {
     const ledger = leaveLedger(input({ leaves: [leave("2026-01-05", "2026-01-07")] }));
     assert.deepEqual(paidDates(ledger), ["2026-01-05", "2026-01-06"]);

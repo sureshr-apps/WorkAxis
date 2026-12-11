@@ -137,7 +137,11 @@ void main() {
       final punch = callables.calls.singleWhere(
         (call) => call.name == FirestoreEmployeeHomeRepository.punchCallable,
       );
-      expect(punch.payload, {'kind': 'checkOut', 'branchId': 'br-02'});
+      expect(punch.payload, {
+        'kind': 'checkOut',
+        'branchId': 'br-02',
+        'requestId': isA<String>(),
+      });
     });
 
     test(

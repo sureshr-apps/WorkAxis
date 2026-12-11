@@ -9,6 +9,7 @@ import { Timestamp, getFirestore } from "firebase-admin/firestore";
 
 const require = createRequire(import.meta.url);
 const { sweepAttendanceSessions } = require("../lib/attendance/sessionSweep.js");
+const { extendDeadlinesForOvertime } = require("../lib/attendance/overtimeDeadlines.js");
 const { recomputeDayOvertime } = require("../lib/attendance/attendanceStore.js");
 
 const PROJECT = "workaxis-sessions-test";
@@ -60,7 +61,60 @@ async function seedOpenNightShift() {
 beforeEach(clear);
 after(async () => deleteApp(app));
 
+function beforeNextTransaction(update) {
+  let first = true;
+  return {
+    doc: firestore.doc.bind(firestore),
+    collection: firestore.collection.bind(firestore),
+    getAll: firestore.getAll.bind(firestore),
+    async runTransaction(work) {
+      if (first) {
+        first = false;
+        await update();
+      }
+      return firestore.runTransaction(work);
+    },
+  };
+}
+
 describe("attendance session sweep", () => {
+  it("rechecks a reminder and overdue deadline after another worker extends the session", async () => {
+    await seedOpenNightShift();
+    const state = firestore.doc("attendance_session_state/emp");
+    await state.update({ checkoutReminderAt: stamp("2026-11-24T08:00:00"), reminderSent: false });
+    const wrapped = beforeNextTransaction(() => state.update({
+      checkoutReminderAt: stamp("2026-11-24T10:00:00"),
+      checkoutOverdueAt: stamp("2026-11-24T11:00:00"),
+    }));
+    const result = await sweepAttendanceSessions(wrapped, ist("2026-11-24T09:05:00"));
+    assert.equal(result.sentReminders, 0);
+    assert.equal(result.flaggedOverdue, 0);
+    assert.equal((await state.get()).get("reminderSent"), false);
+  });
+
+  it("discards an overdue candidate when a newer session replaces the queried session", async () => {
+    await seedOpenNightShift();
+    const state = firestore.doc("attendance_session_state/emp");
+    const wrapped = beforeNextTransaction(() => state.update({ activeEntryId: "replacement" }));
+    const result = await sweepAttendanceSessions(wrapped, ist("2026-11-24T09:05:00"));
+    assert.equal(result.flaggedOverdue, 0);
+    assert.equal((await state.get()).get("overdueFlagged"), false);
+  });
+
+  it("does not shorten a newer overtime extension", async () => {
+    await seedOpenNightShift();
+    const entry = firestore.doc("attendance_entries/night");
+    await entry.update({ scheduledEndAt: stamp("2026-11-24T05:00:00") });
+    const wrapped = beforeNextTransaction(() => entry.update({ scheduledEndAt: stamp("2026-11-24T08:00:00") }));
+    const moved = await extendDeadlinesForOvertime(wrapped, ist("2026-11-24T09:05:00"), async () => [{
+      id: "earlier",
+      startAt: ist("2026-11-24T05:00:00"),
+      endAt: ist("2026-11-24T07:00:00"),
+    }]);
+    assert.equal(moved, 0);
+    assert.ok((await entry.get()).get("scheduledEndAt").isEqual(stamp("2026-11-24T08:00:00")));
+  });
+
   it("does nothing while the shift is still within its allowance", async () => {
     await seedOpenNightShift();
     const result = await sweepAttendanceSessions(firestore, ist("2026-11-24T08:59:00"));

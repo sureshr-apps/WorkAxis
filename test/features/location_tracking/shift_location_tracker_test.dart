@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,18 @@ import 'package:workaxis/features/location_tracking/domain/services/shift_locati
 
 import '../../helpers/fake_data_gateway.dart';
 import 'location_tracking_fakes.dart';
+
+class _GatedStorage extends MemoryTrackingStorage {
+  Completer<void>? gate;
+
+  @override
+  Future<void> write(String key, String value) async {
+    final pending = gate;
+    gate = null;
+    await pending?.future;
+    await super.write(key, value);
+  }
+}
 
 /// A tracker on fakes, with a hand-driven clock and no periodic timer.
 class _Rig {
@@ -107,6 +120,46 @@ void main() {
   });
 
   tearDown(() => rig.dispose());
+
+  test(
+    'an observation keeps its reception time while a write is queued',
+    () async {
+      final storage = _GatedStorage();
+      final delayed = _Rig(storage: storage);
+      addTearDown(delayed.dispose);
+      await delayed.tracker.start(trackingRequest());
+      await delayed.tracker.idle;
+      final write = storage.gate = Completer<void>();
+      delayed.source.emit(insideFix);
+      await Future<void>.delayed(Duration.zero);
+      delayed.clock.advance(const Duration(minutes: 1));
+      final outsideAt = delayed.clock.value;
+      delayed.source.emit(outsideFix);
+      await Future<void>.delayed(Duration.zero);
+      delayed.clock.advance(const Duration(seconds: 30));
+      delayed.source.emit(outsideFix);
+      await Future<void>.delayed(Duration.zero);
+      delayed.clock.advance(const Duration(minutes: 9));
+      write.complete();
+      await delayed.tracker.idle;
+      final state = jsonDecode(
+        storage.values[TrackingStorageKeys.state('emp-1')]!,
+      ) as Map<String, dynamic>;
+      expect(state['outsideSince'], outsideAt.toIso8601String());
+    },
+  );
+
+  test(
+    'starting the same session after a stop persists fresh tracking state',
+    () async {
+      final key = TrackingStorageKeys.state('emp-1');
+      expect(rig.storage.values, contains(key));
+      await rig.tracker.stop();
+      expect(rig.storage.values, isNot(contains(key)));
+      await rig.tracker.start(trackingRequest());
+      expect(rig.storage.values, contains(key));
+    },
+  );
 
   group('outside period', () {
     test('warns once at the warning time with the remaining minutes', () async {

@@ -69,7 +69,7 @@ class _AttendanceOperationsScreenState
     final isManager = role == UserRole.branchManager;
     final canReview =
         role == UserRole.orgAdmin || role == UserRole.branchManager;
-    final summaries = AttendanceDaySummary.fromEntries(controller.entries);
+    final summaries = controller.daySummaries;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -143,6 +143,7 @@ class _AttendanceOperationsScreenState
         : 'Organization Attendance';
     final late = controller.lateCount;
     final exceptions = controller.needsReviewCount;
+    final loading = controller.isLoading || controller.isLoadingRemaining;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -160,9 +161,11 @@ class _AttendanceOperationsScreenState
                     text: 'Group Check-In',
                     iconData: Icons.group_add_outlined,
                     isFullWidth: false,
-                    onPressed: () {
-                      context.push(_groupCheckInPath(access.user.role));
-                    },
+                    onPressed: loading || controller.errorMessage != null
+                        ? null
+                        : () {
+                            context.push(_groupCheckInPath(access.user.role));
+                          },
                   ),
                 ]
               : null,
@@ -180,7 +183,7 @@ class _AttendanceOperationsScreenState
           cards: [
             AppKpiCard(
               title: 'On time',
-              value: '${controller.onTimeCount}',
+              value: loading ? '—' : '${controller.onTimeCount}',
               accentColor: AppColors.statusActive,
               icon: Icons.check_circle_outline,
               iconColor: AppColors.statusActiveText,
@@ -188,7 +191,7 @@ class _AttendanceOperationsScreenState
             ),
             AppKpiCard(
               title: 'Late arrivals',
-              value: '$late',
+              value: loading ? '—' : '$late',
               icon: Icons.schedule_outlined,
               accentColor: late == 0 ? null : AppColors.statusPending,
               iconColor: late == 0
@@ -201,7 +204,7 @@ class _AttendanceOperationsScreenState
             ),
             AppKpiCard(
               title: 'Needs review',
-              value: '$exceptions',
+              value: loading ? '—' : '$exceptions',
               icon: Icons.rule_outlined,
               accentColor: exceptions == 0 ? null : AppColors.statusUrgent,
               iconColor: exceptions == 0
@@ -244,7 +247,9 @@ class _AttendanceOperationsScreenState
               ),
             ),
             Text(
-              '${controller.entries.length} records',
+              loading
+                  ? 'Loading records…'
+                  : '${controller.entries.length} records',
               style: AppTypography.bodySmall,
             ),
           ],

@@ -4,6 +4,7 @@ import type { OperationRegistry } from "../operation";
 import { branchCols } from "../projections";
 import { select, selectOne } from "../sql";
 import { reqId } from "../vars";
+import { membersOps } from "./members";
 
 type Row = Record<string, unknown>;
 
@@ -19,6 +20,18 @@ function nestOrganization(row: Row): Row {
 // `@auth(level: NO_ACCESS)` server-only mutations; they live behind the
 // branch-save callable and are intentionally not exposed here.
 export const branchesOps: OperationRegistry = {
+  GetMyAccess: async (context) => {
+    const { actor } = context;
+    const branches = actor.role === "orgAdmin" && actor.organizationId
+      ? branchesOps.ListBranchesByOrg(context, { orgId: actor.organizationId })
+      : actor.role === "branchManager" || actor.role === "employee"
+        ? branchesOps.ListMyBranchAssignments(context, {})
+        : Promise.resolve({});
+    const [memberData, branchData] = await Promise.all([
+      membersOps.GetMyMember(context, {}), branches,
+    ]);
+    return { memberData, branchData };
+  },
   ListBranchesByOrg: async ({ db, actor }, vars) => {
     const orgId = reqId(vars, "orgId");
     requireOrgAdminScope(actor, orgId);

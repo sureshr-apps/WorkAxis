@@ -98,6 +98,23 @@ void main() {
     expect(gap.counted, isTrue);
   });
 
+  test('pending alerts remain visible beyond a full page of newer reviewed records', () async {
+    final template = (await db.doc('location_alerts/emp-br1-new').get())
+        .data()!;
+    for (var i = 0; i <= FirestoreLocationAlertsRepository.maxPerQuery; i++) {
+      await db.collection('location_alerts').doc('reviewed-$i').set({
+        ...template,
+        'outsideSince': Timestamp.fromDate(DateTime.utc(2026, 11, 7, 6)),
+        'authorization': 'authorized',
+      });
+    }
+    final alerts = await repo.getAlerts(access: orgAdminAccess());
+    expect(
+      alerts.any((alert) => alert.id == 'emp-br1-old' && alert.isPending),
+      isTrue,
+    );
+  });
+
   test('Branch Manager reads only employees of the active branch', () async {
     final alerts = await repo.getAlerts(
       access: branchManagerAccess(),

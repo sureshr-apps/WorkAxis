@@ -28,6 +28,24 @@ const branchDb = () =>
     .when('count(*)::int as "_count"', [{ _count: 3 }]);
 
 describe("returns paging", () => {
+  it("continues after the exact timestamp and id without a count or SQL offset", async () => {
+    const first = branchDb().when("ORDER BY COALESCE", [{
+      id: "r1", cursorDay: "2026-11-03", cursorCreatedAt: "2026-11-03T12:30:00.432198Z",
+    }]);
+    const next = await run(first, orgAdmin, "ListReturnsByOrgPaged", { orgId: "o1", limit: 1, offset: 0 }) as {
+      nextCursor: string;
+    };
+    assert.ok(next.nextCursor);
+    const second = branchDb().when("ORDER BY COALESCE", [{ id: "r2" }]);
+    await run(second, orgAdmin, "ListReturnsByOrgPaged", {
+      orgId: "o1", limit: 20, offset: 200, cursor: next.nextCursor,
+    });
+    assert.equal(second.calls.length, 1);
+    assert.doesNotMatch(second.calls[0].sql, /OFFSET/);
+    assert.deepEqual(second.calls[0].params.slice(-4), [
+      "2026-11-03", "2026-11-03T12:30:00.432198Z", "r1", 21,
+    ]);
+  });
   it("searches product, bill, invoice, submitter and branch with escaped text", async () => {
     const db = branchDb();
     const res = (await run(db, orgAdmin, "ListReturnsByOrgPaged", {

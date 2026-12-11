@@ -3,9 +3,11 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:workaxis/core/backend/callable_functions.dart';
+import 'package:workaxis/core/backend/idempotent_creates.dart';
 import 'package:workaxis/core/errors/app_exceptions.dart';
 import 'package:workaxis/core/errors/backend_error_mapper.dart';
 import 'package:workaxis/core/formatting/date_time_formatters.dart';
+import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/storage/attachment_storage.dart';
 import 'package:workaxis/core/time/business_time.dart';
 import 'package:workaxis/core/time/clock.dart';
@@ -17,6 +19,7 @@ import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employee_home/data/employee_session_day_reader.dart';
 import 'package:workaxis/features/employee_home/domain/models/attendance_session.dart';
+import 'package:workaxis/features/employee_home/domain/models/device_location.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_state.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_policy.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_home_summary.dart';
@@ -38,7 +41,11 @@ import 'package:workaxis/features/returns/domain/repositories/returns_repository
 /// through the `recordAttendancePunch` callable: the server stamps the time,
 /// computes the business day and validates the geofence. When required, the
 /// client uploads a selfie and sends its storage reference with the punch.
-class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
+class FirestoreEmployeeHomeRepository
+    implements
+        EmployeeHomeRepository,
+        ProgressiveEmployeeHomeRepository,
+        SessionScoped {
   FirestoreEmployeeHomeRepository({
     FirebaseFirestore? firestore,
     CallableFunctions? functions,
@@ -70,34 +77,59 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
   final ReturnsRepository? _returnsRepository;
   final Now _now;
   late final EmployeeSessionDayReader _sessions;
+  final _punchRequests = IdempotentCreates();
+  int _detailsGeneration = 0;
+  _HomeDetails? _homeDetails;
 
   FirebaseFirestore get _firestore =>
       _customFirestore ?? FirebaseFirestore.instance;
-  CallableFunctions get _functions =>
+  late final CallableFunctions _functions =
       _customFunctions ?? FirebaseCallableFunctions();
 
   @override
   Future<EmployeeHomeSummary> getEmployeeHomeSummary({
     required UserAccessContext access,
     bool requestLocationPermission = false,
-  }) async {
+  }) => loadHomeSummaries(
+    access: access,
+    requestLocationPermission: requestLocationPermission,
+  ).last;
+
+  @override
+  Stream<EmployeeHomeSummary> loadHomeSummaries({
+    required UserAccessContext access,
+    required bool requestLocationPermission,
+  }) async* {
     try {
       _requireAttendanceUser(access);
-      final policyFuture = _fetchAttendancePolicy();
-      final dayFuture = _sessions.read(access.user.id);
-      final monthlyEntriesFuture = _monthlyEntries(access.user.id);
-      final policy = await policyFuture;
+      final generation = ++_detailsGeneration;
+      // Each details read handles failures locally. Start them with the
+      // critical reads so the first render does not add another round trip.
+      final detailsFuture = _loadDetails(access);
+      final loaded = await Future.wait<Object>([
+        _fetchAttendancePolicy(),
+        _sessions.read(access.user.id),
+      ]);
+      final policy = loaded[0] as EmployeeAttendancePolicy;
+      final day = loaded[1] as SessionDay;
       _requireManagerAttendanceEnabled(access, policy);
-      final returnCountsFuture = _loadOwnReturnCounts(access);
-      final day = await dayFuture;
-      final monthlyEntries = await monthlyEntriesFuture;
-      return await _summarize(
+      final cached = _homeDetails;
+      yield await _summarize(
         access,
         day,
-        monthlyEntries: monthlyEntries,
+        details: cached?.key == _detailsKey(access) ? cached : null,
+        policy: policy,
+        requestLocationPermission: false,
+        previewLocation: false,
+      );
+      final details = await detailsFuture;
+      if (_detailsGeneration == generation) _homeDetails = details;
+      yield await _summarize(
+        access,
+        day,
+        details: details,
         policy: policy,
         requestLocationPermission: requestLocationPermission,
-        returnCounts: await returnCountsFuture,
       );
     } catch (e, st) {
       throw mapBackendError(e, st);
@@ -125,10 +157,15 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
   }) async {
     try {
       _requireAttendanceUser(access);
+      final selectedBranch = _punchBranch(access);
       // The open session may belong to yesterday's shift (a night shift
       // after midnight); the server finds it the same way.
-      final day = await _sessions.read(access.user.id);
-      final selectedBranch = _punchBranch(access);
+      final preflight = await Future.wait<Object>([
+        _sessions.read(access.user.id),
+        policy == null ? _fetchAttendancePolicy() : Future.value(policy),
+      ]);
+      final day = preflight[0] as SessionDay;
+      final attendancePolicy = preflight[1] as EmployeeAttendancePolicy;
       final sessionBranch = _branchForEntry(access, day.openEntry);
       if (access.user.role == UserRole.employee &&
           action != AttendanceAction.checkIn &&
@@ -143,7 +180,6 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
       final branch = action == AttendanceAction.checkIn
           ? selectedBranch
           : sessionBranch ?? selectedBranch;
-      final attendancePolicy = policy ?? await _fetchAttendancePolicy();
       _requireManagerAttendanceEnabled(access, attendancePolicy);
       Future<String?>? uploadFuture;
       if (selfieLocalPath != null && selfieLocalPath.trim().isNotEmpty) {
@@ -164,27 +200,67 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
       final locationFuture = attendancePolicy.requireGeolocation
           ? _location.currentLocation()
           : null;
-      final results = await Future.wait<Object?>([
+      final evidence = await Future.wait<Object?>([
         uploadFuture ?? Future<String?>.value(null),
-        locationFuture ?? Future<Object?>.value(null),
+        locationFuture ?? Future<DeviceLocation?>.value(null),
       ]);
-      final selfiePath = results[0] as String?;
+      final selfiePath = evidence[0] as String?;
+      final fix = evidence[1] as DeviceLocation?;
       final payload = <String, dynamic>{
         'kind': _kind(action),
         'branchId': branch.id,
       };
-      if (results[1] != null) {
-        final fix = results[1] as dynamic;
+      if (fix != null) {
         payload['latitude'] = fix.latitude;
         payload['longitude'] = fix.longitude;
         payload['accuracyMeters'] = fix.accuracyMeters;
       }
       if (selfiePath != null) payload['selfiePath'] = selfiePath;
-      await _functions.call(punchCallable, payload);
-      return await getEmployeeHomeSummary(access: access);
+      final receipt = await _punchRequests.run(
+        punchCallable,
+        {
+          'userId': access.user.id,
+          'kind': _kind(action),
+          'branchId': branch.id,
+        },
+        (request) => _functions.call(punchCallable, {
+          ...payload,
+          'requestId': request['requestId'],
+        }),
+      );
+      final entryId = receipt['entryId'];
+      final entryData = receipt['entry'];
+      if (entryId is! String || entryData is! Map) {
+        // Older callable deployments return only the acknowledgement.
+        return await getEmployeeHomeSummary(access: access);
+      }
+      final entry = SessionDayEntry(
+        entryId,
+        Map<String, dynamic>.from(entryData),
+      );
+      final key = _detailsKey(access);
+      final cached = _homeDetails;
+      final details = cached?.key == key ? cached?.withEntry(entry) : null;
+      _detailsGeneration++;
+      _homeDetails = details;
+      return await _summarize(
+        access,
+        day.withCommittedEntry(entry),
+        details: details,
+        policy: attendancePolicy,
+        requestLocationPermission: false,
+        previewLocation: false,
+      );
     } catch (e, st) {
       throw mapBackendError(e, st);
     }
+  }
+
+  @override
+  void reset() {
+    _detailsGeneration++;
+    _homeDetails = null;
+    _punchRequests.clear();
   }
 
   Future<EmployeeAttendancePolicy> _fetchAttendancePolicy() async {
@@ -370,10 +446,10 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
   Future<EmployeeHomeSummary> _summarize(
     UserAccessContext access,
     SessionDay day, {
-    required List<AttendanceEntry>? monthlyEntries,
+    required _HomeDetails? details,
     required EmployeeAttendancePolicy policy,
     required bool requestLocationPermission,
-    required ({int pending, int approved})? returnCounts,
+    bool previewLocation = true,
   }) async {
     final entries = day.entries;
     final current = day.current;
@@ -407,7 +483,8 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
 
     if (policy.requireGeolocation && checkIn != null) {
       isWithinGeofence = true;
-    } else if (policy.requireGeolocation &&
+    } else if (previewLocation &&
+        policy.requireGeolocation &&
         checkIn == null &&
         branch != null &&
         branch.latitude != null &&
@@ -436,43 +513,22 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
       }
     }
 
-    double dailyWorkHours = 8.0;
-    String shiftHours = EmployeeHomeSummary.unavailable;
-    List<ScheduleVersion>? scheduleHistory;
-    try {
-      final workforceRepository = _workforceRepository;
-      if (workforceRepository != null) {
-        final history = await workforceRepository.getHistory(
-          access: access,
-          memberId: '',
-          activeBranchId: access.activeBranch?.branchId,
-        );
-        scheduleHistory = history.schedules;
-        // The schedule of the shift day shown, which is yesterday while an
-        // overnight session is still open.
-        final dayKey = day.dayKey;
-        final schedule = history.schedules.where((version) {
-          final from = _dateKey(version.effectiveFrom);
-          final to = version.effectiveTo == null
-              ? null
-              : _dateKey(version.effectiveTo!);
-          return from.compareTo(dayKey) <= 0 &&
-              (to == null || dayKey.compareTo(to) < 0);
-        }).firstOrNull;
-        if (schedule != null) {
-          dailyWorkHours = schedule.dailyWorkHours;
-          shiftHours = schedule.shiftHours;
-        }
-      }
-    } catch (error, stackTrace) {
-      // Defaults keep the dashboard usable if history is not yet backfilled.
-      developer.log(
-        'Unable to load workforce history for Employee Home.',
-        name: 'workaxis.employee_home',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
+    final scheduleHistory = details?.schedules;
+    final monthlyEntries = details?.monthlyEntries;
+    final returnCounts = details?.returnCounts;
+    final schedule = scheduleHistory?.where((version) {
+      final from = _dateKey(version.effectiveFrom);
+      final to = version.effectiveTo == null
+          ? null
+          : _dateKey(version.effectiveTo!);
+      return from.compareTo(day.dayKey) <= 0 &&
+          (to == null || day.dayKey.compareTo(to) < 0);
+    }).firstOrNull;
+    final scheduledHours = current?.data['scheduledHours'];
+    final dailyWorkHours =
+        schedule?.dailyWorkHours ??
+        (scheduledHours is num ? scheduledHours.toDouble() : 8.0);
+    final shiftHours = schedule?.shiftHours ?? EmployeeHomeSummary.unavailable;
 
     final MonthlyAttendanceMetrics monthlyMetrics =
         monthlyEntries == null || scheduleHistory == null
@@ -584,15 +640,59 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
     }
   }
 
+  _HomeDetailsKey _detailsKey(UserAccessContext access) => (
+    userId: access.user.id,
+    branchId: access.activeBranch?.branchId,
+    dayKey: BusinessTime.keyOfInstant(_now()),
+  );
+
+  Future<_HomeDetails> _loadDetails(UserAccessContext access) async {
+    final key = _detailsKey(access);
+    final (entries, schedules, counts) = await (
+      _monthlyEntries(access.user.id),
+      _loadSchedules(access),
+      _loadOwnReturnCounts(access),
+    ).wait;
+    return _HomeDetails(key, schedules, entries, counts);
+  }
+
+  Future<List<ScheduleVersion>?> _loadSchedules(
+    UserAccessContext access,
+  ) async {
+    try {
+      final history = await _workforceRepository?.getHistory(
+        access: access,
+        memberId: '',
+        activeBranchId: access.activeBranch?.branchId,
+      );
+      return history?.schedules;
+    } catch (error, stackTrace) {
+      developer.log(
+        'Unable to load workforce history for Employee Home.',
+        name: 'workaxis.employee_home',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
   /// Passive read by default (never prompts). Only an explicit user action
   /// ([requestPermission]) may trigger the OS permission dialog.
   Future<LocationPeek> _readLocation({required bool requestPermission}) async {
     const limit = Duration(seconds: 4);
     if (!requestPermission) {
-      return _location.peekLocation().timeout(
-        limit,
-        onTimeout: () => const LocationPeek(LocationReadiness.unavailable),
-      );
+      try {
+        return await _location.peekLocation().timeout(limit);
+      } catch (error, stackTrace) {
+        developer.log(
+          'Location preview unavailable.',
+          name: 'workaxis.employee_home',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return const LocationPeek(LocationReadiness.unavailable);
+      }
     }
     try {
       final fix = await _location.currentLocation().timeout(limit);
@@ -655,4 +755,34 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
     AttendanceAction.endBreak => 'breakEnd',
     AttendanceAction.checkOut => 'checkOut',
   };
+}
+
+typedef _HomeDetailsKey = ({String userId, String? branchId, String dayKey});
+
+class _HomeDetails {
+  const _HomeDetails(
+    this.key,
+    this.schedules,
+    this.monthlyEntries,
+    this.returnCounts,
+  );
+
+  final _HomeDetailsKey key;
+  final List<ScheduleVersion>? schedules;
+  final List<AttendanceEntry>? monthlyEntries;
+  final ({int pending, int approved})? returnCounts;
+
+  _HomeDetails withEntry(SessionDayEntry entry) {
+    final entries = monthlyEntries;
+    final entryDate = entry.workDateKey;
+    if (entries == null ||
+        entryDate == null ||
+        !entryDate.startsWith('${key.dayKey.substring(0, 7)}-')) {
+      return this;
+    }
+    return _HomeDetails(key, schedules, [
+      ...entries.where((item) => item.id != entry.id),
+      entry.toAttendanceEntry(),
+    ], returnCounts);
+  }
 }

@@ -11,9 +11,11 @@ const require = createRequire(import.meta.url);
 const { FakeDb } = require("../lib/test/fakeDb.js");
 const { runOperation } = require("../lib/data/dispatch.js");
 const { operations } = require("../lib/data/registry.js");
-const { createNotifier, registerToken, tokenId, DEVICE_TOKENS } = require("../lib/notifications/push.js");
+const { createFcmSender, createNotifier, registerToken, tokenId, DEVICE_TOKENS } = require("../lib/notifications/push.js");
 const msg = require("../lib/notifications/messages.js");
 const { sweepAttendanceSessions } = require("../lib/attendance/sessionSweep.js");
+const { queueReminder, drainReminderOutbox, queuedNotifier } = require("../lib/notifications/reminderOutbox.js");
+const { runIdentitySyncJobs } = require("../lib/accounts/identitySync.js");
 
 const PROJECT = "workaxis-push-test";
 const app = initializeApp({ projectId: PROJECT }); // the operations use the default app
@@ -44,7 +46,7 @@ function fakeSender({ dead = [], fail = false } = {}) {
     async send(tokens, payload) {
       calls.push({ tokens: [...tokens], payload });
       if (fail) throw new Error("FCM down");
-      return tokens.filter((t) => dead.includes(t));
+      return { dead: tokens.filter((t) => dead.includes(t)), failed: 0 };
     },
   };
 }
@@ -57,6 +59,29 @@ const run = (db, actor, op, vars = {}, notifier) => runOperation(
   { db, actor, notifier, requireEmployeeAssetAcknowledgement: async () => false },
   { op, vars },
 );
+
+it("leases due account repair jobs across workers and backs off failures", async () => {
+  const due = new Date();
+  const ref = firestore.doc("identity_sync_jobs/job");
+  await ref.set({ uid: "emp", aliasKeys: ["old", 42], attempts: 0, notBefore: stamp(due) });
+  const seen = [];
+  const fail = async (uid, aliases) => {
+    seen.push([uid, aliases]);
+    throw new Error("temporary");
+  };
+  await Promise.all([
+    runIdentitySyncJobs(firestore, due, fail),
+    runIdentitySyncJobs(firestore, due, fail),
+  ]);
+  assert.deepEqual(seen, [["emp", ["old"]]]);
+  await runIdentitySyncJobs(firestore, new Date(due.getTime() + 30_000), fail);
+  assert.equal(seen.length, 1);
+  await runIdentitySyncJobs(firestore, new Date(due.getTime() + MIN), fail);
+  assert.equal(seen.length, 2);
+  assert.equal((await ref.get()).get("notBefore").toMillis(), due.getTime() + 3 * MIN);
+  await runIdentitySyncJobs(firestore, new Date(due.getTime() + 3 * MIN), async () => {});
+  assert.equal((await ref.get()).exists, false);
+});
 
 describe("device tokens", () => {
   it("registers a phone for the signed-in user and moves it to the next user", async () => {
@@ -145,6 +170,58 @@ describe("the notifier", () => {
     assert.deepEqual(left, [T("alive")]);
     await createNotifier(firestore, fakeSender({ fail: true })).notify(
       [{ uid: "emp", role: "employee" }], msg.checkoutReminder());
+  });
+
+  it("retries a durable reminder after FCM fails and deduplicates successful delivery", async () => {
+    await register("emp", "employee", T("reminder"));
+    const intent = {
+      kind: "message",
+      recipients: [{ uid: "emp", role: "employee" }],
+      message: msg.checkoutReminder(),
+    };
+    const due = new Date();
+    assert.equal(await queueReminder(firestore, "reminder-test", intent, due), true);
+    assert.equal(await queueReminder(firestore, "reminder-test", intent, due), false);
+    const failing = createNotifier(firestore, fakeSender({ fail: true }), { propagateFailures: true });
+    const deliver = (notifier) => (job) => notifier.notify(job.recipients, job.message);
+    assert.equal(await drainReminderOutbox(firestore, due, deliver(failing)), 0);
+    const sender = fakeSender();
+    const healthy = createNotifier(firestore, sender, { propagateFailures: true });
+    const later = new Date(due.getTime() + 5 * MIN);
+    const concurrent = await Promise.all([
+      drainReminderOutbox(firestore, later, deliver(healthy)),
+      drainReminderOutbox(firestore, later, deliver(healthy)),
+    ]);
+    assert.equal(concurrent.reduce((sum, count) => sum + count), 1);
+    assert.equal(sender.calls.length, 1);
+    assert.equal(await drainReminderOutbox(firestore, later, deliver(healthy)), 0);
+  });
+
+  it("queues interactive pushes and retries individual transient failures", async () => {
+    await register("emp", "employee", T("gone"));
+    await register("emp", "employee", T("busy"));
+    const due = new Date();
+    await queuedNotifier(firestore, "o1", () => due)
+      .notify([{ uid: "emp", role: "employee" }], msg.returnDecided(true));
+    const jobs = await firestore.collection("scheduled_reminders").get();
+    assert.equal(jobs.size, 1);
+    assert.equal(jobs.docs[0].get("organizationId"), "o1");
+    const sent = [];
+    const sender = createFcmSender(() => ({
+      async sendEachForMulticast({ tokens }) {
+        sent.push(tokens);
+        return { responses: tokens.map((token) => sent.length === 1
+          ? { success: false, error: { code: token === T("gone")
+            ? "messaging/registration-token-not-registered" : "messaging/server-unavailable" } }
+          : { success: true }) };
+      },
+    }));
+    const notifier = createNotifier(firestore, sender, { propagateFailures: true });
+    const deliver = (job) => notifier.notify(job.recipients, job.message);
+    assert.equal(await drainReminderOutbox(firestore, due, deliver), 0);
+    assert.equal(await drainReminderOutbox(firestore, new Date(due.getTime() + MIN), deliver), 1);
+    assert.equal(sent[0].length, 2);
+    assert.deepEqual(sent[1], [T("busy")]);
   });
 });
 

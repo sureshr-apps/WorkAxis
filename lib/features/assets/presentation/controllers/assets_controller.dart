@@ -11,12 +11,10 @@ import 'package:workaxis/features/assets/domain/models/asset_queue.dart';
 import 'package:workaxis/features/assets/domain/models/employee_asset.dart';
 import 'package:workaxis/features/assets/domain/policies/asset_listing_policy.dart';
 import 'package:workaxis/features/assets/domain/repositories/assets_repository.dart';
-import 'package:workaxis/features/authentication/domain/models/user_role.dart';
-import 'package:workaxis/features/employees/domain/models/organization_member.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
 
 /// Server-paged asset list for one [AssetQueue], with debounced server-side
-/// search, plus the assignable members the asset editor offers.
+/// search.
 class AssetsController extends ChangeNotifier
     with SafeNotifier
     implements SessionScoped {
@@ -40,8 +38,6 @@ class AssetsController extends ChangeNotifier
   int _scopeGeneration = 0;
 
   List<EmployeeAsset> _assets = const [];
-  List<OrganizationMember> _members = const [];
-  String? _loadedMembersScopeKey;
   AssetQueue? _queue;
   int _total = 0;
   bool _isLoading = false;
@@ -56,7 +52,6 @@ class AssetsController extends ChangeNotifier
 
   /// Loaded pages of the current queue, in server order.
   List<EmployeeAsset> get assets => _assets;
-  List<OrganizationMember> get members => _members;
 
   /// The queue being listed; null until the first [load].
   AssetQueue? get queue => _queue;
@@ -75,7 +70,7 @@ class AssetsController extends ChangeNotifier
   /// the applied search never drift apart.
   String get query => _query;
 
-  /// Loads assignable members and the first page of assets for a scope.
+  /// Loads the first page of assets for a scope.
   ///
   /// Keeps the current queue when [access] may read it (otherwise switches to
   /// the role's default) and the current search unless [query] is given.
@@ -101,33 +96,10 @@ class AssetsController extends ChangeNotifier
     _actionErrorMessage = null;
     notifyListeners();
     try {
-      final scopeKey = '${access.organization?.id}:$activeBranchId';
-      final needsMembers =
-          access.user.role != UserRole.employee &&
-          _loadedMembersScopeKey != scopeKey;
-      final pageFuture = _fetchPage(access, activeBranchId, offset: 0);
-      final membersFuture = needsMembers
-          ? membersRepository.getMembers(
-              access: access,
-              activeBranchId: activeBranchId,
-              maxItems: 500,
-            )
-          : Future.value(_members);
-      final (page, members) = await (pageFuture, membersFuture).wait;
+      final page = await _fetchPage(access, activeBranchId, offset: 0);
       if (!_isCurrent(request, scopeGeneration)) return;
       _assets = List.unmodifiable(page.items);
       _total = page.total;
-      if (needsMembers) {
-        _loadedMembersScopeKey = scopeKey;
-        _members = members
-            .where(
-              (member) =>
-                  member.role == UserRole.employee ||
-                  (access.user.role == UserRole.orgAdmin &&
-                      member.role == UserRole.branchManager),
-            )
-            .toList(growable: false);
-      }
     } catch (error, stackTrace) {
       if (!_isCurrent(request, scopeGeneration)) return;
       _assets = const [];
@@ -342,7 +314,6 @@ class AssetsController extends ChangeNotifier
     _cancelPendingSearch();
     _requests.invalidate();
     _assets = const [];
-    _members = const [];
     _queue = null;
     _total = 0;
     _isLoading = false;

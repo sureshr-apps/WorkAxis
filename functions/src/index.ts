@@ -56,3 +56,13 @@ export const reconcileIdentitySync = lazySchedule(
   },
   async () => (await import("./accounts/identitySync")).reconcileIdentitySync,
 );
+
+export const deliverNotifications = lazySchedule(
+  {
+    schedule: "every 1 minutes",
+    region: REGION,
+    maxInstances: MAX_INSTANCES,
+    serviceAccount: RUNTIME_SERVICE_ACCOUNT,
+  },
+  async () => (await import("./handlers/deliverNotifications")).deliverNotifications,
+);

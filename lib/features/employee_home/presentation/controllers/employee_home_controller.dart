@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:workaxis/core/errors/app_exceptions.dart';
@@ -113,25 +114,60 @@ class EmployeeHomeController extends ChangeNotifier
   Future<void> loadHomeSummary({
     required UserAccessContext access,
     bool requestLocationPermission = false,
+  }) => _loadSummary(
+    access: access,
+    requestLocationPermission: requestLocationPermission,
+    silent: false,
+  );
+
+  Future<void> _loadSummary({
+    required UserAccessContext access,
+    bool requestLocationPermission = false,
+    required bool silent,
   }) async {
     _access = access;
     final token = _requests.next();
-    _status = EmployeeHomeStatus.loading;
-    _errorMessage = null;
-    notifyListeners();
+    if (!silent) {
+      _status = EmployeeHomeStatus.loading;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
+    var published = false;
     try {
-      final result = await repository.getEmployeeHomeSummary(
-        access: access,
-        requestLocationPermission: requestLocationPermission,
-      );
-      if (!_requests.isCurrent(token)) return;
-      _summary = result;
-      _syncTicker();
-      sessionObserver?.onSummaryChanged(result);
-      _status = EmployeeHomeStatus.loaded;
+      final source = repository;
+      final summaries = source is ProgressiveEmployeeHomeRepository
+          ? (source as ProgressiveEmployeeHomeRepository).loadHomeSummaries(
+              access: access,
+              requestLocationPermission: requestLocationPermission,
+            )
+          : Stream.fromFuture(
+              source.getEmployeeHomeSummary(
+                access: access,
+                requestLocationPermission: requestLocationPermission,
+              ),
+            );
+      await for (final result in summaries) {
+        if (!_requests.isCurrent(token) || isDisposed) return;
+        _summary = result;
+        _syncTicker();
+        if (!published) sessionObserver?.onSummaryChanged(result);
+        published = true;
+        _status = EmployeeHomeStatus.loaded;
+        notifyListeners();
+      }
+      return;
     } catch (e, st) {
-      if (!_requests.isCurrent(token)) return;
+      if (!_requests.isCurrent(token) || silent) return;
+      if (published) {
+        developer.log(
+          'Optional home summary details failed.',
+          name: 'workaxis.employee_home',
+          error: e,
+          stackTrace: st,
+        );
+        return;
+      }
       _errorMessage = userMessageFor(
         e,
         st,
@@ -240,13 +276,23 @@ class EmployeeHomeController extends ChangeNotifier
 
     try {
       final updated = await perform();
-      if (!_actionRequests.isCurrent(token)) return false;
+      if (!_actionRequests.isCurrent(token) || isDisposed) return false;
+      _requests.invalidate();
       _summary = updated;
+      _status = EmployeeHomeStatus.loaded;
+      _errorMessage = null;
       _syncTicker();
       sessionObserver?.onSummaryChanged(updated);
       _isActionProcessing = false;
       _processingAction = null;
       notifyListeners();
+      // If an early punch committed before optional details arrived, refresh
+      // them in the background without blocking the punch confirmation.
+      if (updated.monthlyDaysPresent == null &&
+          _access != null &&
+          repository is ProgressiveEmployeeHomeRepository) {
+        unawaited(_loadSummary(access: _access!, silent: true));
+      }
       return true;
     } catch (e, st) {
       if (!_actionRequests.isCurrent(token)) return false;
@@ -276,7 +322,11 @@ class EmployeeHomeController extends ChangeNotifier
 
   @override
   void dispose() {
+    _requests.invalidate();
+    _actionRequests.invalidate();
+    _policyRequests.invalidate();
     _ticker?.cancel();
+    _ticker = null;
     _clockTick.dispose();
     super.dispose();
   }

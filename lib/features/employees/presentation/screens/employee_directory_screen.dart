@@ -257,6 +257,9 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
               itemCount: (members.length / columns).ceil(),
               separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
               itemBuilder: (context, row) {
+                if (columns == 1) {
+                  return _cardFor(members[row], access, branchId);
+                }
                 final cells = <Widget>[];
                 for (var col = 0; col < columns; col++) {
                   final index = row * columns + col;

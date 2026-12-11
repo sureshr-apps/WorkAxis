@@ -70,6 +70,35 @@ class _PlatformAdministratorFormScreenState
   }
 
   @override
+  void didUpdateWidget(covariant PlatformAdministratorFormScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.administratorId != widget.administratorId) {
+      _profileLoaded = !widget.isEditing;
+      _nameError = null;
+      _usernameError = null;
+      _emailError = null;
+      _phoneError = null;
+      _passwordError = null;
+      _confirmPasswordError = null;
+      if (widget.isEditing) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _loadProfile());
+      } else {
+        _nameController.clear();
+        _usernameController.clear();
+        _emailController.clear();
+        _phoneController.clear();
+        _passwordController.clear();
+        _confirmPasswordController.clear();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            context.read<PlatformUsersController>().clearActionError();
+          }
+        });
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _usernameController.dispose();
@@ -82,12 +111,12 @@ class _PlatformAdministratorFormScreenState
 
   Future<void> _loadProfile() async {
     if (!mounted) return;
+    final administratorId = widget.administratorId;
+    if (administratorId == null) return;
     final controller = context.read<PlatformUsersController>()
       ..clearActionError();
-    final administrator = await controller.loadAdministrator(
-      widget.administratorId!,
-    );
-    if (!mounted) return;
+    final administrator = await controller.loadAdministrator(administratorId);
+    if (!mounted || administratorId != widget.administratorId) return;
     if (administrator != null) {
       _nameController.text = administrator.fullName;
       _usernameController.text = administrator.username;
@@ -204,7 +233,7 @@ class _PlatformAdministratorFormScreenState
     final currentMatches = current?.id == widget.administratorId;
 
     if (!_profileLoaded || (widget.isEditing && !currentMatches)) {
-      if (_profileLoaded && !controller.isLoading) {
+      if (_profileLoaded && !controller.isDetailLoading) {
         return Scaffold(
           body: SafeArea(
             child: Column(
@@ -212,7 +241,7 @@ class _PlatformAdministratorFormScreenState
               children: [
                 ErrorState(
                   message:
-                      controller.errorMessage ??
+                      controller.detailErrorMessage ??
                       'This platform administrator could not be found.',
                   onRetry: _loadProfile,
                 ),

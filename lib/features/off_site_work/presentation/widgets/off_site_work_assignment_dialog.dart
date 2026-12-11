@@ -7,9 +7,8 @@ import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/access/domain/models/branch_summary.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
-import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
-import 'package:workaxis/features/employees/domain/models/organization_member.dart';
+import 'package:workaxis/features/employees/presentation/screens/widgets/staff_picker.dart';
 import 'package:workaxis/features/off_site_work/presentation/widgets/off_site_work_on_site_finish.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
 import 'package:workaxis/features/off_site_work/domain/models/off_site_work_assignment.dart';
@@ -71,11 +70,9 @@ class _OffSiteWorkAssignmentDialogState
   double? _destinationLatitude;
   double? _destinationLongitude;
   DateTime? _dueAt;
-  List<OrganizationMember> _assignees = const [];
-  bool _loadingAssignees = false;
+  String? _assigneeName;
   bool _isSaving = false;
   bool _finishWithoutReturn = false;
-  int _assigneeLoadGeneration = 0;
 
   @override
   void initState() {
@@ -89,7 +86,6 @@ class _OffSiteWorkAssignmentDialogState
     _branchId = _branchLocked
         ? widget.activeBranchId
         : widget.access.activeBranch?.branchId ?? _branches.firstOrNull?.id;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAssignees());
   }
 
   @override
@@ -101,70 +97,23 @@ class _OffSiteWorkAssignmentDialogState
     super.dispose();
   }
 
-  Future<void> _loadAssignees() async {
-    final generation = ++_assigneeLoadGeneration;
+  Future<void> _chooseAssignee() async {
     final branchId = _branchId;
-    if (branchId == null) {
-      setState(() {
-        _assignees = const [];
-        _assigneeId = null;
-        _loadingAssignees = false;
-      });
-      return;
-    }
+    if (branchId == null) return;
+    final assignee = await showStaffPicker(
+      context,
+      repository: widget.membersRepository,
+      access: widget.access,
+      includeManagers: !_branchLocked,
+      branchId: branchId,
+      requireSignIn: true,
+    );
+    if (!mounted || assignee == null || branchId != _branchId) return;
     setState(() {
-      _loadingAssignees = true;
-      _assignees = const [];
-      _assigneeId = null;
+      _assigneeId = assignee.id;
+      _assigneeName = assignee.fullName;
       _assigneeError = null;
-      _formError = null;
     });
-    try {
-      final assignees = <OrganizationMember>[];
-      final roles = _branchLocked
-          ? const [UserRole.employee]
-          : const [UserRole.employee, UserRole.branchManager];
-      for (final role in roles) {
-        final roleMembers = <OrganizationMember>[];
-        var offset = 0;
-        while (roleMembers.length < 1000) {
-          final page = await widget.membersRepository.getMembersPage(
-            access: widget.access,
-            activeBranchId: _branchLocked ? branchId : null,
-            role: role,
-            status: AccountStatus.active,
-            offset: offset,
-            limit: 100,
-          );
-          roleMembers.addAll(page.items);
-          if (!page.hasMore) break;
-          offset = page.nextOffset;
-        }
-        assignees.addAll(roleMembers);
-      }
-      if (!mounted || generation != _assigneeLoadGeneration) return;
-      setState(() {
-        _assignees =
-            assignees
-                .where(
-                  (assignee) =>
-                      assignee.branchIds.contains(branchId) &&
-                      assignee.authUid != null,
-                )
-                .toList()
-              ..sort((a, b) => a.fullName.compareTo(b.fullName));
-      });
-    } catch (_) {
-      if (mounted && generation == _assigneeLoadGeneration) {
-        setState(
-          () => _formError = 'Assignee list could not be loaded. Try again.',
-        );
-      }
-    } finally {
-      if (mounted && generation == _assigneeLoadGeneration) {
-        setState(() => _loadingAssignees = false);
-      }
-    }
   }
 
   Future<void> _selectDueAt() async {
@@ -287,40 +236,19 @@ class _OffSiteWorkAssignmentDialogState
                   ],
                   onChanged: _isSaving
                       ? null
-                      : (id) {
-                          setState(() => _branchId = id);
-                          _loadAssignees();
-                        },
+                      : (id) => setState(() {
+                          _branchId = id;
+                          _assigneeId = null;
+                          _assigneeName = null;
+                          _assigneeError = null;
+                        }),
                 ),
               const SizedBox(height: AppSpacing.md),
-              if (_assignees.isEmpty && !_loadingAssignees)
-                Text(
-                  _branchLocked
-                      ? 'No active employees with sign-in access are assigned to this branch.'
-                      : 'No active employees or Branch Managers with sign-in access are assigned to this branch.',
-                ),
-              DropdownButtonFormField<String>(
-                initialValue:
-                    _assignees.any((assignee) => assignee.id == _assigneeId)
-                    ? _assigneeId
-                    : null,
-                decoration: InputDecoration(
-                  labelText: 'Assignee',
-                  helperText: _loadingAssignees ? 'Loading assignees…' : null,
-                  errorText: _assigneeError,
-                ),
-                items: [
-                  for (final assignee in _assignees)
-                    DropdownMenuItem(
-                      value: assignee.id,
-                      child: Text(
-                        '${assignee.fullName} · ${assignee.role == UserRole.branchManager ? 'Branch Manager' : 'Employee'}',
-                      ),
-                    ),
-                ],
-                onChanged: _isSaving || _loadingAssignees
-                    ? null
-                    : (id) => setState(() => _assigneeId = id),
+              StaffPickerField(
+                label: 'Assignee',
+                value: _assigneeName,
+                error: _assigneeError,
+                onTap: _isSaving || _branchId == null ? null : _chooseAssignee,
               ),
               const SizedBox(height: AppSpacing.md),
               AppTextField(
@@ -428,9 +356,7 @@ class _OffSiteWorkAssignmentDialogState
           text: 'Assign',
           iconData: Icons.send_outlined,
           isLoading: _isSaving,
-          onPressed: _isSaving || _loadingAssignees || _branches.isEmpty
-              ? null
-              : _save,
+          onPressed: _isSaving || _branches.isEmpty ? null : _save,
           isFullWidth: false,
         ),
       ],

@@ -417,5 +417,42 @@ void main() {
           .get();
       expect(entriesSnapshot.docs.length, equals(2));
     });
+
+    test('accepts server-issued group session IDs and uses committed entries without extra reads', () async {
+      final repo = FirestoreAttendanceRepository(
+        firestore: fakeFirestore,
+        now: fixedNow,
+        functions: FakeGroupAttendanceFunctions(
+          fakeFirestore,
+          organizationId: testOrg.id,
+          actorId: branchManagerUser.id,
+          returnCommittedEntries: true,
+        ),
+      );
+      final entries = await repo.markGroupAttendance(
+        access: const UserAccessContext(
+          user: branchManagerUser,
+          organization: testOrg,
+          assignedBranches: [branch1],
+        ),
+        request: GroupAttendanceRequest(
+          branchId: branch1.id,
+          workDate: testDate,
+          checkInAt: testDate,
+          attendees: const [
+            GroupAttendanceAttendee(
+              employeeId: 'emp-101',
+              employeeName: 'Alice',
+            ),
+          ],
+        ),
+      );
+      expect(entries.single.id, startsWith('emp-101_2026-11-07_manager-1_'));
+      expect(entries.single.employeeId, 'emp-101');
+      expect(
+        (await fakeFirestore.collection('attendance_entries').get()).docs,
+        isEmpty,
+      );
+    });
   });
 }

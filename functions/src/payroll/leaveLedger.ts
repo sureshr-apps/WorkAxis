@@ -73,9 +73,9 @@ export interface LedgerDay {
 
 const EPSILON = 1e-9;
 
-/** Every counted leave day, in date order, marked paid or unpaid. */
-export function leaveLedger(input: LedgerInput): LedgerDay[] {
-  return walk(input).days;
+/** Every counted leave day, optionally through an inclusive cutoff. */
+export function leaveLedger(input: LedgerInput, until?: string): LedgerDay[] {
+  return walk(input, until).days;
 }
 
 /**
@@ -103,8 +103,8 @@ export function availableDays(input: LedgerInput, leaveTypeId: string, date: str
  */
 function walk(input: LedgerInput, until?: string) {
   const types = new Map(input.types.map((type) => [type.id, type]));
-  const leaveDays = leaveWorkdays(input);
-  const lastDate = [until, leaveDays.at(-1)?.date].filter(Boolean).sort().at(-1);
+  const leaveDays = leaveWorkdays(input, until);
+  const lastDate = until ?? leaveDays.at(-1)?.date;
   const carriedByYear = new Map<number, Map<string, number>>();
   const days: LedgerDay[] = [];
   if (!lastDate) return { days, carriedInto: () => new Map<string, number>() };
@@ -204,16 +204,20 @@ function versionAt<T extends { effectiveFrom: string }>(
 }
 
 /** Scheduled working days covered by approved leave, one entry per date. */
-function leaveWorkdays(input: LedgerInput): Omit<LedgerDay, "paid">[] {
+function leaveWorkdays(input: LedgerInput, until?: string): Omit<LedgerDay, "paid">[] {
   const byDate = new Map<string, Omit<LedgerDay, "paid">>();
   const leaves = [...input.leaves].sort((a, b) =>
     a.startDate === b.startDate ? a.id.localeCompare(b.id) : a.startDate.localeCompare(b.startDate),
   );
   for (const leave of leaves) {
-    for (let date = leave.startDate; date <= leave.endDate; date = nextDate(date)) {
+    const from = input.joiningDate && input.joiningDate > leave.startDate
+      ? input.joiningDate
+      : leave.startDate;
+    const to = [leave.endDate, until, input.relievingDate]
+      .filter((date): date is string => typeof date === "string")
+      .sort()[0];
+    for (let date = from; date <= to; date = nextDate(date)) {
       if (byDate.has(date)) continue;
-      if (input.joiningDate && date < input.joiningDate) continue;
-      if (input.relievingDate && date > input.relievingDate) continue;
       if (!isScheduledWorkday(input.schedules, date)) continue;
       byDate.set(date, { date, leaveId: leave.id, leaveTypeId: leave.leaveTypeId });
     }

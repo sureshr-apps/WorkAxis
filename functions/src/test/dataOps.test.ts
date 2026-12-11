@@ -560,11 +560,10 @@ describe("returns ops", () => {
   });
 
   it("submits every line of a bill in one transaction", async () => {
-    let next = 0;
     const db = new FakeDb()
       .when("from organization_member where auth_uid", [{ id: "mem1", authUid: "e1", fullName: "Eve" }])
       .when("from branch where id", [{ status: "active", organizationId: "o1" }])
-      .whenCall((c) => (/insert into return_record/i.test(c.sql) ? [{ id: `r${++next}` }] : undefined));
+      .when("insert into return_record", []);
     const res = await run(db, employee, "SubmitReturnBatch", {
       branchId: "b1", invoiceNumber: "INV1", billNumber: "BILL-7",
       items: [
@@ -572,11 +571,15 @@ describe("returns ops", () => {
         { productTitle: "Sock", quantity: 1, unit: "pc", returnReason: "expired", remarks: "Torn" },
       ],
     });
-    assert.deepEqual(res, { returnRecord_inserts: [{ id: "r1" }, { id: "r2" }] });
     assert.equal(db.transactions, 1);
     const inserts = db.calls.filter((c) => /insert into return_record/i.test(c.sql));
-    assert.equal(inserts.length, 2);
-    for (const insert of inserts) assert.ok(insert.params.includes("BILL-7"));
+    assert.equal(inserts.length, 1);
+    assert.equal(inserts[0].params.filter((value) => value === "BILL-7").length, 2);
+    const ids = inserts[0].params.filter((value) =>
+      typeof value === "string" && /^[a-f0-9-]{36}$/.test(value),
+    );
+    assert.equal(ids.length, 2);
+    assert.deepEqual(res, { returnRecord_inserts: ids.map((id) => ({ id })) });
   });
 
   it("fails the whole batch when one line cannot be saved", async () => {
@@ -587,8 +590,7 @@ describe("returns ops", () => {
       .whenCall((c) => {
         if (!/insert into return_record/i.test(c.sql)) return undefined;
         inserts += 1;
-        if (inserts === 2) throw new Error("connection reset");
-        return [{ id: "r1" }];
+        throw new Error("connection reset");
       });
     await assert.rejects(
       run(db, employee, "SubmitReturnBatch", {
@@ -600,6 +602,7 @@ describe("returns ops", () => {
       }),
     );
     assert.equal(db.transactions, 1);
+    assert.equal(inserts, 1);
   });
 
   it("validates every batch line before writing", async () => {
@@ -669,7 +672,9 @@ describe("dashboards ops", () => {
   });
 
   it("returns group rows with numeric counts and period filters", async () => {
-    const db = new FakeDb().when("group by branch_id, status", [{ branchId: "b1", status: "pending", _count: "4" }]);
+    const db = new FakeDb().when("group by grouping sets", [{
+      branchId: "b1", status: "pending", _count: "4", byReason: false,
+    }]);
     const res = (await run(db, orgAdmin, "GetReturnCountsByBranch", {
       orgId: "o1", from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00Z",
     })) as { returnRecords: unknown[] };

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import { getMessaging } from "firebase-admin/messaging";
+import { getMessaging, type Messaging } from "firebase-admin/messaging";
 import { logger } from "firebase-functions/v2";
 import { routeFor, type PushMessage, type PushRole } from "./messages";
 import { unique, type Recipient } from "./recipients";
@@ -25,9 +25,13 @@ export interface PushPayload {
   data: Record<string, string>;
 }
 
-/** Delivers [payload] to FCM tokens and returns the ones FCM says are no longer valid. */
+interface PushDelivery {
+  dead: string[];
+  failed: number;
+}
+
 export interface PushSender {
-  send(tokens: readonly string[], payload: PushPayload): Promise<string[]>;
+  send(tokens: readonly string[], payload: PushPayload): Promise<PushDelivery>;
 }
 
 const DEAD_TOKEN_CODES = new Set([
@@ -37,12 +41,13 @@ const DEAD_TOKEN_CODES = new Set([
 ]);
 
 /** Firebase Cloud Messaging through the admin SDK. */
-export const fcmSender: PushSender = {
-  async send(tokens, payload) {
+export function createFcmSender(messaging: () => Pick<Messaging, "sendEachForMulticast"> = getMessaging): PushSender {
+  return { async send(tokens, payload) {
     const dead: string[] = [];
+    let failed = 0;
     for (let start = 0; start < tokens.length; start += MULTICAST_LIMIT) {
       const chunk = tokens.slice(start, start + MULTICAST_LIMIT);
-      const result = await getMessaging().sendEachForMulticast({
+      const result = await messaging().sendEachForMulticast({
         tokens: chunk,
         notification: { title: payload.title, body: payload.body },
         data: payload.data,
@@ -53,18 +58,25 @@ export const fcmSender: PushSender = {
       });
       result.responses.forEach((response, index) => {
         const code = response.error?.code;
-        if (!response.success && code && DEAD_TOKEN_CODES.has(code)) dead.push(chunk[index]);
+        if (response.success) return;
+        if (code && DEAD_TOKEN_CODES.has(code)) {
+          dead.push(chunk[index]);
+        } else {
+          failed++;
+        }
       });
     }
-    return dead;
-  },
-};
+    return { dead, failed };
+  } };
+}
+
+export const fcmSender = createFcmSender();
 
 export interface Notifier {
   /**
    * Sends [message] to [recipients] (each gets the route for their role).
-   * Never throws: a push is a prompt, and a failure must not undo the action
-   * that caused it.
+   * Interactive callers treat delivery as best-effort. Outbox workers can
+   * request failure propagation so a delivery can be retried.
    */
   notify(recipients: readonly Recipient[], message: PushMessage): Promise<void>;
 }
@@ -77,6 +89,7 @@ interface StoredToken {
 export function createNotifier(
   firestore: Firestore,
   sender: PushSender = fcmSender,
+  options: { propagateFailures?: boolean } = {},
 ): Notifier {
   async function tokensOf(uids: readonly string[]): Promise<Map<string, StoredToken[]>> {
     const byUid = new Map<string, StoredToken[]>();
@@ -110,7 +123,7 @@ export function createNotifier(
         }
         await Promise.all(
           [...groups.entries()].map(async ([route, group]) => {
-            const dead = await sender.send(
+            const { dead, failed } = await sender.send(
               group.map((t) => t.token),
               { title: message.title, body: message.body, data: { type: message.type, route } },
             );
@@ -121,9 +134,11 @@ export function createNotifier(
                   .map((t) => firestore.collection(DEVICE_TOKENS).doc(t.id).delete()),
               );
             }
+            if (failed > 0) throw new Error(`Push delivery failed for ${failed} device(s)`);
           }),
         );
       } catch (error) {
+        if (options.propagateFailures) throw error;
         // Never log the message content or a token.
         logger.error("Push notification failed", { type: message.type, error });
       }

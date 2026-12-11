@@ -25,9 +25,11 @@ class AttendanceController extends ChangeNotifier
   /// Bumped by [reset]; in-flight actions started before it must not touch
   /// the (now cleared) state.
   int _epoch = 0;
+  String? _loadedScopeKey;
   List<AttendanceEntry> _entries = const [];
   DateTime _selectedDate;
   bool _isLoading = false;
+  bool _isLoadingRemaining = false;
   bool _isSaving = false;
   String? _errorMessage;
   String? _actionErrorMessage;
@@ -35,10 +37,12 @@ class AttendanceController extends ChangeNotifier
   List<AttendanceEntry> get entries => _entries;
   DateTime get selectedDate => _selectedDate;
   bool get isLoading => _isLoading;
+  bool get isLoadingRemaining => _isLoadingRemaining;
   bool get isSaving => _isSaving;
   String? get errorMessage => _errorMessage;
   String? get actionErrorMessage => _actionErrorMessage;
   List<AttendanceEntry>? _cachedEntries;
+  List<AttendanceDaySummary> _daySummaries = const [];
   int _needsReviewCount = 0;
   int _onTimeCount = 0;
   int _lateCount = 0;
@@ -46,11 +50,13 @@ class AttendanceController extends ChangeNotifier
   void _ensureCounts() {
     if (identical(_cachedEntries, _entries)) return;
     _cachedEntries = _entries;
-    final summaries = AttendanceDaySummary.fromEntries(_entries);
+    _daySummaries = List.unmodifiable(
+      AttendanceDaySummary.fromEntries(_entries),
+    );
     var review = 0;
     var onTime = 0;
     var late = 0;
-    for (final s in summaries) {
+    for (final s in _daySummaries) {
       if (s.needsReviewCount > 0) review++;
       if (s.status == AttendanceStatus.present) onTime++;
       if (s.status == AttendanceStatus.late) late++;
@@ -58,6 +64,11 @@ class AttendanceController extends ChangeNotifier
     _needsReviewCount = review;
     _onTimeCount = onTime;
     _lateCount = late;
+  }
+
+  List<AttendanceDaySummary> get daySummaries {
+    _ensureCounts();
+    return _daySummaries;
   }
 
   int get needsReviewCount {
@@ -90,20 +101,57 @@ class AttendanceController extends ChangeNotifier
     DateTime? date,
   }) async {
     final token = _requests.next();
+    final scopeKey =
+        '${access.user.id}|${access.organization?.id ?? ''}|${activeBranchId ?? ''}';
+    final dateChanged = date != null && !_sameDate(_selectedDate, date);
+    final scopeChanged = _loadedScopeKey != scopeKey;
+    if (dateChanged || scopeChanged) {
+      _entries = const [];
+    }
+    _loadedScopeKey = scopeKey;
     if (date != null) _selectedDate = date;
     _isLoading = true;
+    _isLoadingRemaining = false;
     _errorMessage = null;
     notifyListeners();
     try {
-      final result = await repository.getAttendance(
-        access: access,
-        date: _selectedDate,
-        activeBranchId: activeBranchId,
-      );
-      if (!_requests.isCurrent(token)) return;
-      _entries = result;
+      final source = repository;
+      if (source is ProgressiveAttendanceRepository) {
+        final all = <AttendanceEntry>[];
+        await for (final page
+            in (source as ProgressiveAttendanceRepository).loadAttendancePages(
+              access: access,
+              date: _selectedDate,
+              activeBranchId: activeBranchId,
+            )) {
+          if (!_requests.isCurrent(token)) return;
+          all.addAll(page);
+          if (_isLoading && page.isNotEmpty) {
+            _entries = page;
+            _isLoading = false;
+            _isLoadingRemaining = true;
+            notifyListeners();
+          }
+        }
+        if (!_requests.isCurrent(token)) return;
+        _entries = all
+          ..sort(
+            (a, b) => (a.checkInAt ?? a.workDate).compareTo(
+              b.checkInAt ?? b.workDate,
+            ),
+          );
+      } else {
+        final result = await source.getAttendance(
+          access: access,
+          date: _selectedDate,
+          activeBranchId: activeBranchId,
+        );
+        if (!_requests.isCurrent(token)) return;
+        _entries = result;
+      }
     } catch (e, st) {
       if (!_requests.isCurrent(token)) return;
+      _entries = const [];
       _errorMessage = userMessageFor(
         e,
         st,
@@ -111,6 +159,7 @@ class AttendanceController extends ChangeNotifier
       );
     }
     _isLoading = false;
+    _isLoadingRemaining = false;
     notifyListeners();
   }
 
@@ -205,10 +254,12 @@ class AttendanceController extends ChangeNotifier
   @override
   void reset() {
     _epoch++;
+    _loadedScopeKey = null;
     _requests.invalidate();
     _entries = const [];
     _selectedDate = BusinessTime.today(_now);
     _isLoading = false;
+    _isLoadingRemaining = false;
     _isSaving = false;
     _errorMessage = null;
     _actionErrorMessage = null;

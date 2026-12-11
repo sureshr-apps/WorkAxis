@@ -10,6 +10,7 @@ import 'package:workaxis/features/employees/domain/models/organization_member.da
 
 import '../../contracts/acme_scenario.dart';
 import '../../contracts/organization_members_contract.dart';
+import '../../helpers/fake_data_gateway.dart';
 import '../../helpers/fake_identity_server.dart';
 
 void main() {
@@ -128,6 +129,41 @@ void main() {
       final page = await repo.getMembersPage(access: orgAdminAccess());
       expect(page.items.every((m) => !m.email.endsWith('.invalid')), isTrue);
     });
+
+    test(
+      'directory batches display profiles and keeps the roster on failure',
+      () async {
+        final gateway = FakeDataGateway();
+        final repository = SqlConnectOrganizationMembersRepository(
+          dataSource: FakeMembersDataSource(server),
+          accounts: AccountCallables(server),
+          directoryProfilesGateway: gateway,
+        );
+        gateway.respond('GetDirectoryProfiles', {
+          'profiles': [
+            {'uid': 'user-emp-02', 'designation': 'Stock Clerk'},
+          ],
+        });
+        final page = await repository.getMembersPage(access: orgAdminAccess());
+        expect(
+          page.items
+              .singleWhere((member) => member.authUid == 'user-emp-02')
+              .designation,
+          'Stock Clerk',
+        );
+        final args = gateway.singleVarsOf('GetDirectoryProfiles');
+        expect(args['orgId'], 'org-acme');
+        expect(args['uids'], contains('user-emp-02'));
+        gateway.handlers.clear();
+        final fallback = await repository.getMembersPage(
+          access: orgAdminAccess(),
+        );
+        expect(
+          fallback.items.map((member) => member.id),
+          page.items.map((member) => member.id),
+        );
+      },
+    );
 
     test('backend failures surface as typed errors without raw text', () async {
       final source = FakeMembersDataSource(server)

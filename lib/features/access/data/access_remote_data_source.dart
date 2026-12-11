@@ -13,3 +13,8 @@ abstract interface class AccessRemoteDataSource {
   /// Branches of [organizationId] (`ListBranchesByOrg`).
   Future<List<BranchSummary>> fetchOrganizationBranches(String organizationId);
 }
+
+abstract interface class CombinedAccessRemoteDataSource {
+  Future<({AccessMemberRecord? member, List<BranchSummary> branches})>
+  fetchMyAccess();
+}

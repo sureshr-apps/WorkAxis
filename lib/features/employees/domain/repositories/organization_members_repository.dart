@@ -61,6 +61,53 @@ abstract interface class OrganizationMembersRepository {
   });
 }
 
+/// A picker can load identity labels without fetching profile details.
+abstract interface class StaffChoiceRepository {
+  Future<PageResult<OrganizationMember>> getStaffChoices({
+    required UserAccessContext access,
+    String? branchId,
+    String? query,
+    required UserRole role,
+    AccountStatus? status,
+    required int offset,
+    required int limit,
+  });
+}
+
+extension StaffChoices on OrganizationMembersRepository {
+  Future<PageResult<OrganizationMember>> staffChoices({
+    required UserAccessContext access,
+    String? branchId,
+    String? query,
+    required UserRole role,
+    AccountStatus? status,
+    int offset = 0,
+    int limit = defaultPageSize,
+  }) {
+    final source = this;
+    if (source is StaffChoiceRepository) {
+      return (source as StaffChoiceRepository).getStaffChoices(
+        access: access,
+        branchId: branchId,
+        query: query,
+        role: role,
+        status: status,
+        offset: offset,
+        limit: limit,
+      );
+    }
+    return getMembersPage(
+      access: access,
+      activeBranchId: branchId,
+      query: query,
+      role: role,
+      status: status,
+      offset: offset,
+      limit: limit,
+    );
+  }
+}
+
 /// Convenience for flows that need every account of a scope (for example
 /// picking employees for a group check-in). Pages through the server results,
 /// capped at [maxItems] so a huge organization cannot be downloaded wholesale.

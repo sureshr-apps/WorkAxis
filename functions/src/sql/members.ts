@@ -135,6 +135,11 @@ export async function getMemberByAuthUid(
   return rows[0] ?? null;
 }
 
+export async function getMembersByAuthUids(uids: readonly string[]): Promise<MemberRecord[]> {
+  if (uids.length === 0) return [];
+  return loadMembers(await getDb(), "m.auth_uid = ANY($1::text[])", [uids]);
+}
+
 export async function listMembersOfOrganization(
   orgId: string,
 ): Promise<MemberRecord[]> {

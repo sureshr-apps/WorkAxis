@@ -138,6 +138,20 @@ void main() {
   });
 
   group('AttendanceDayCounter', () {
+    test(
+      'scheduled count excludes check-ins outside the KPI population',
+      () async {
+        final counts = await counter.forOrganization('org-acme');
+        final scheduled = counts.forScheduledEmployees({
+          'emp-a',
+          'emp-c',
+          'absent',
+        });
+        expect(scheduled.checkedIn, 2);
+        expect(scheduled.late, 0);
+        expect(counts.forScheduledEmployees({}).checkedIn, 0);
+      },
+    );
     test('counts the organization for the business day only', () async {
       final counts = await counter.forOrganization('org-acme');
       expect(counts.checkedIn, 3);

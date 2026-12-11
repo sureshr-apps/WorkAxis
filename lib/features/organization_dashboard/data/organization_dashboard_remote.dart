@@ -8,6 +8,7 @@ class OrganizationCounts {
     required this.activeEmployees,
     required this.scheduledEmployees,
     required this.returnsByStatus,
+    this.scheduledEmployeeUids,
   });
 
   /// Branch count per lower-cased status (`active`, `maintenance`, ...).
@@ -18,6 +19,7 @@ class OrganizationCounts {
 
   /// Active employees scheduled to work on the current Asia/Kolkata date.
   final int scheduledEmployees;
+  final Set<String>? scheduledEmployeeUids;
 
   /// Return count per lower-cased status (`pending`, `approved`, ...).
   final Map<String, int> returnsByStatus;
@@ -44,6 +46,7 @@ class DataConnectOrganizationDashboardRemote
   Future<OrganizationCounts> loadCounts(String organizationId) async {
     final data = await _gateway.call('GetOrganizationDashboardCounts', {
       'orgId': organizationId,
+      'includeAttendancePopulation': true,
     });
     final activeEmployees = sumCounts([
       for (final m in data.objects('membersByRole'))
@@ -51,6 +54,8 @@ class DataConnectOrganizationDashboardRemote
             m.string('status').toLowerCase() == 'active')
           m,
     ]);
+    final scheduled = data.objects('scheduledEmployeeCount');
+    final uids = scheduled.firstOrNull?['employeeUids'];
     return OrganizationCounts(
       branchesByStatus: groupedCounts(
         data.objects('branchesByStatus'),
@@ -58,7 +63,10 @@ class DataConnectOrganizationDashboardRemote
         lowerCaseKeys: true,
       ),
       activeEmployees: activeEmployees,
-      scheduledEmployees: sumCounts(data.objects('scheduledEmployeeCount')),
+      scheduledEmployees: sumCounts(scheduled),
+      scheduledEmployeeUids: uids is List
+          ? uids.whereType<String>().toSet()
+          : null,
       returnsByStatus: groupedCounts(
         data.objects('returnsByStatus'),
         'status',

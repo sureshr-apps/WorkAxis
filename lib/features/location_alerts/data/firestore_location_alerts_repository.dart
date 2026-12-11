@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:workaxis/core/backend/data_gateway.dart';
+import 'package:workaxis/core/backend/firestore_pages.dart';
 import 'package:workaxis/core/errors/backend_error_mapper.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/attendance/domain/services/attendance_exceptions_scope.dart';
@@ -11,8 +12,8 @@ import 'package:workaxis/features/location_alerts/domain/repositories/location_a
 /// require (`organizationId`; for Branch Managers also `branchId` and
 /// `employeeRole == 'employee'`) and sends decisions through the
 /// `ReviewLocationAlert` `dataOp`, which also updates the attendance entry's
-/// unauthorized total. Sorting and further filtering happen client-side so no
-/// composite index is needed.
+/// unauthorized total. Indexed queries page through pending alerts separately
+/// from the newest reviewed alerts.
 class FirestoreLocationAlertsRepository implements LocationAlertsRepository {
   FirestoreLocationAlertsRepository({
     required this.gateway,
@@ -47,16 +48,23 @@ class FirestoreLocationAlertsRepository implements LocationAlertsRepository {
             .where('branchId', isEqualTo: branchId)
             .where('employeeRole', isEqualTo: employeeRole);
       }
-      final snapshot = await query
-          .orderBy('outsideSince', descending: true)
-          .limit(maxPerQuery)
-          .get();
+      final visible = query.where('status', whereIn: ['open', 'closed']);
+      final pending = visible
+          .where('authorization', isEqualTo: 'pending')
+          .orderBy('outsideSince', descending: true);
+      final reviewed = visible
+          .where('authorization', whereIn: ['authorized', 'unauthorized'])
+          .orderBy('outsideSince', descending: true);
+      final (pendingAlerts, reviewedPage) = await (
+        _loadPending(pending),
+        reviewed.limit(maxPerQuery).get(),
+      ).wait;
       final alerts =
-          snapshot.docs
-              .map((d) => LocationAlertMapper.fromData(d.id, d.data()))
-              // A quiet phone that was only offline: never shown.
-              .where((a) => !a.isVoided)
-              // A manager never reviews their own or another manager's alert.
+          [
+                ...pendingAlerts,
+                for (final doc in reviewedPage.docs)
+                  LocationAlertMapper.fromData(doc.id, doc.data()),
+              ]
               .where(
                 (a) =>
                     branchId == null ||
@@ -68,6 +76,18 @@ class FirestoreLocationAlertsRepository implements LocationAlertsRepository {
     } catch (e, st) {
       throw mapBackendError(e, st);
     }
+  }
+
+  Future<List<LocationAlert>> _loadPending(
+    Query<Map<String, dynamic>> query,
+  ) async {
+    final alerts = <LocationAlert>[];
+    await for (final page in firestorePages(query, pageSize: maxPerQuery)) {
+      alerts.addAll(
+        page.map((doc) => LocationAlertMapper.fromData(doc.id, doc.data())),
+      );
+    }
+    return alerts;
   }
 
   @override

@@ -35,6 +35,16 @@ function rememberingDb(table: string) {
     })
     .whenCall((c) => {
       if (!isInsert(c)) return undefined;
+      if (table === "return_record" && !c.sql.includes("RETURNING")) {
+        const values = c.sql.split(" VALUES ")[1].matchAll(/\((\$\d+),\s[^]*?now\(\)\)/g);
+        const starts = [...values].map((match) => Number(match[1].slice(1)) - 1);
+        for (let index = 0; index < starts.length; index++) {
+          const row = c.params.slice(starts[index], starts[index + 1]);
+          const [key, fingerprint] = row.filter((p) => typeof p === "string" && SHA256.test(p));
+          saved.push({ id: row[0] as string, key: key as string, fingerprint: fingerprint as string });
+        }
+        return [];
+      }
       const [key, fingerprint] = c.params.filter((p) => typeof p === "string" && SHA256.test(p));
       const id = `${table}-${saved.length + 1}`;
       saved.push({ id, key: key as string, fingerprint: fingerprint as string });
@@ -128,11 +138,12 @@ describe("retry-safe creates", () => {
   }
 
   it("a retried return bill returns the first lines without saving again", async () => {
-    const { db, inserts } = returnsDb();
+    const { db, inserts, saved } = returnsDb();
     const first = await run(db, "SubmitReturnBatch", returnVars);
     const retry = await run(db, "SubmitReturnBatch", returnVars);
     assert.deepEqual(retry, first);
-    assert.equal(inserts(), 2);
+    assert.equal(inserts(), 1);
+    assert.equal(saved.length, 2);
   });
 
   it("a reused request id with a changed bill is rejected", async () => {
@@ -142,15 +153,16 @@ describe("retry-safe creates", () => {
       run(db, "SubmitReturnBatch", { ...returnVars, invoiceNumber: "INV2" }),
       (e: { code?: string }) => e.code === "already-exists",
     );
-    assert.equal(inserts(), 2);
+    assert.equal(inserts(), 1);
   });
 
   it("returns without a request id are saved every time (older clients)", async () => {
-    const { db, inserts } = returnsDb();
+    const { db, inserts, saved } = returnsDb();
     const legacy = { ...returnVars, requestId: undefined };
     await run(db, "SubmitReturnBatch", legacy);
     await run(db, "SubmitReturnBatch", legacy);
-    assert.equal(inserts(), 4);
+    assert.equal(inserts(), 2);
+    assert.equal(saved.length, 4);
   });
 
   it("a retried leave request returns the first request", async () => {

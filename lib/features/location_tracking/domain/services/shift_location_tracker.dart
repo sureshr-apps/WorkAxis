@@ -224,21 +224,23 @@ class ShiftLocationTracker extends ChangeNotifier implements ShiftTracking {
   });
 
   void _onEvent(RawLocationEvent event) {
+    final receivedAt = _now();
     unawaited(
       _enqueue(() async {
         final state = _state;
         if (state == null) return;
-        final at = _now();
         final observation = switch (event) {
           LocationFixEvent() => GeofenceEvaluator.evaluate(
             geofence: state.geofence,
             latitude: event.latitude,
             longitude: event.longitude,
             accuracyMeters: event.accuracyMeters,
-            at: at,
+            at: receivedAt,
             isMocked: event.isMocked,
           ),
-          LocationUnavailableEvent() => GeofenceEvaluator.unavailable(at),
+          LocationUnavailableEvent() => GeofenceEvaluator.unavailable(
+            receivedAt,
+          ),
         };
         final mocked = observation.kind == ObservationKind.mocked;
         await _apply(_engine.observe(state, observation));
@@ -383,6 +385,7 @@ class ShiftLocationTracker extends ChangeNotifier implements ShiftTracking {
     _subscription = null;
     _state = null;
     _lastHeartbeatAt = null;
+    _lastSavedStateJson = null;
     _latestFixMocked = false;
     await subscription?.cancel();
     if (state != null) {
@@ -521,8 +524,8 @@ class ShiftLocationTracker extends ChangeNotifier implements ShiftTracking {
     if (state == null) return;
     final encoded = jsonEncode(state.toJson());
     if (encoded == _lastSavedStateJson) return;
-    _lastSavedStateJson = encoded;
     await _storage.write(TrackingStorageKeys.state(state.userId), encoded);
+    _lastSavedStateJson = encoded;
   }
 
   String? _lastSavedStateJson;

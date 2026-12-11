@@ -194,6 +194,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
         _branchManagementController,
         _settingsController,
         _leavePolicyController,
+        ...repos.sessionResources,
         ...branchScoped,
       ],
       branchScoped: branchScoped,

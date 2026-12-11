@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workaxis/app/theme/app_theme.dart';
 import 'package:workaxis/core/errors/validation_exception.dart';
+import 'package:workaxis/core/widgets/attachment_image.dart';
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
@@ -13,6 +14,7 @@ import '../../helpers/access_fixtures.dart';
 OrganizationMember _employee({
   String id = 'm-1',
   AccountStatus status = AccountStatus.active,
+  String? photo,
 }) => OrganizationMember(
   id: id,
   organizationId: acmeOrg.id,
@@ -22,6 +24,7 @@ OrganizationMember _employee({
   role: UserRole.employee,
   branchIds: const ['br-01'],
   status: status,
+  profilePhotoUrl: photo,
 );
 
 Future<void> _pumpCard(
@@ -54,6 +57,21 @@ Future<void> _pumpCard(
 }
 
 void main() {
+  testWidgets('a directory photo decodes at the physical avatar size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpCard(
+      tester,
+      _employee(photo: 'https://example.test/avatar.jpg'),
+    );
+    expect(
+      tester.widget<AttachmentImage>(find.byType(AttachmentImage)).cacheWidth,
+      88,
+    );
+  });
+
   testWidgets(
     'employee card offers Edit, Reset Password, Suspend and Delete like platform users',
     (tester) async {

@@ -1,3 +1,5 @@
+import 'package:workaxis/features/employees/presentation/screens/widgets/staff_picker.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -371,7 +373,13 @@ class _AssetsScreenState extends State<AssetsScreen> {
       builder: (dialogContext) => AssetEditorDialog(
         organizationId: organizationId,
         branches: access.assignedBranches,
-        employees: controller.members,
+        pickAssignee: (pickerContext, branchId) => showStaffPicker(
+          pickerContext,
+          repository: controller.membersRepository,
+          access: access,
+          includeManagers: access.user.role == UserRole.orgAdmin,
+          branchId: branchId,
+        ),
         canAssignManagers: access.user.role == UserRole.orgAdmin,
         asset: asset,
         fixedBranchId: access.user.role == UserRole.branchManager

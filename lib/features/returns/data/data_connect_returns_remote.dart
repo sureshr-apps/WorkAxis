@@ -26,12 +26,19 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     required String employeeUid,
     required int limit,
     int offset = 0,
+    String? cursor,
     ReturnStatus? status,
     String? query,
   }) async {
     final data = await _gateway.call(
       'ListMyReturns',
-      _listVars(limit: limit, offset: offset, status: status, query: query),
+      _listVars(
+        limit: limit,
+        offset: offset,
+        status: status,
+        query: query,
+        cursor: cursor,
+      ),
     );
     return _page(
       data,
@@ -50,6 +57,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     required BranchSummary branch,
     required int limit,
     int offset = 0,
+    String? cursor,
     ReturnQueue? queue,
     ReturnStatus? status,
     String? query,
@@ -57,7 +65,13 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     final data = await _gateway.call('ListReturnsByBranchPaged', {
       'branchId': branch.id,
       'submitter': ?queue?.name,
-      ..._listVars(limit: limit, offset: offset, status: status, query: query),
+      ..._listVars(
+        limit: limit,
+        offset: offset,
+        status: status,
+        query: query,
+        cursor: cursor,
+      ),
     });
     return _page(
       data,
@@ -71,6 +85,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     required String organizationId,
     required int limit,
     int offset = 0,
+    String? cursor,
     String? branchId,
     ReturnStatus? status,
     String? query,
@@ -78,7 +93,13 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     final data = await _gateway.call('ListReturnsByOrgPaged', {
       'orgId': organizationId,
       'branchId': ?branchId,
-      ..._listVars(limit: limit, offset: offset, status: status, query: query),
+      ..._listVars(
+        limit: limit,
+        offset: offset,
+        status: status,
+        query: query,
+        cursor: cursor,
+      ),
     });
     return _page(
       data,
@@ -136,6 +157,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
   static Map<String, dynamic> _listVars({
     required int limit,
     required int offset,
+    String? cursor,
     ReturnStatus? status,
     String? query,
   }) {
@@ -143,6 +165,7 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     return {
       'limit': limit,
       'offset': offset,
+      'cursor': ?cursor,
       'status': ?status?.name,
       if (text != null && text.isNotEmpty) 'query': text,
     };
@@ -154,7 +177,9 @@ class DataConnectReturnsRemote implements ReturnsRemote {
     ReturnItem Function(Map<String, dynamic> row) map,
   ) => PageResult(
     items: [for (final r in data.objects('returnRecords')) map(r)],
-    total: data.countOf('total'),
+    total: data.containsKey('total') ? data.countOf('total') : 0,
+    nextCursor: data.optString('nextCursor'),
+    usesCursor: data.containsKey('nextCursor'),
     offset: offset,
   );
 

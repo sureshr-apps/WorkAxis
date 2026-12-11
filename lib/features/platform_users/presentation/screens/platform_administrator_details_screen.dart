@@ -52,16 +52,19 @@ class _PlatformAdministratorDetailsScreenState
     super.didUpdateWidget(old);
     if (old.administratorId != widget.administratorId) {
       setState(() => _loaded = false);
-      _load();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     }
   }
 
   Future<void> _load() async {
     if (!mounted) return;
+    final administratorId = widget.administratorId;
     final controller = context.read<PlatformUsersController>()
       ..clearActionError();
-    await controller.loadAdministrator(widget.administratorId);
-    if (mounted) setState(() => _loaded = true);
+    await controller.loadAdministrator(administratorId);
+    if (mounted && widget.administratorId == administratorId) {
+      setState(() => _loaded = true);
+    }
   }
 
   @override
@@ -72,7 +75,7 @@ class _PlatformAdministratorDetailsScreenState
         ? selected
         : null;
 
-    if (!_loaded || (controller.isLoading && administrator == null)) {
+    if (!_loaded || (controller.isDetailLoading && administrator == null)) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (administrator == null) {
@@ -90,7 +93,7 @@ class _PlatformAdministratorDetailsScreenState
                 const SizedBox(height: AppSpacing.md),
                 ErrorState(
                   message:
-                      controller.errorMessage ??
+                      controller.detailErrorMessage ??
                       'This platform administrator could not be found.',
                   onRetry: _load,
                 ),

@@ -25,6 +25,7 @@ class AuthController extends ChangeNotifier with SafeNotifier {
   bool _isLoading = false;
   bool _isChangingPassword = false;
   bool _isSigningOut = false;
+  bool _restorePending = false;
   String? _errorMessage;
   String? _passwordChangeError;
   StreamSubscription<AppUser?>? _authSubscription;
@@ -57,6 +58,7 @@ class AuthController extends ChangeNotifier with SafeNotifier {
     } catch (e, st) {
       if (isDisposed) return;
       _currentUser = null;
+      _restorePending = true;
       _errorMessage = mapBackendError(e, st).userMessage;
     } finally {
       if (!isDisposed) {
@@ -71,10 +73,19 @@ class AuthController extends ChangeNotifier with SafeNotifier {
   }
 
   void _onAuthStateChanged(AppUser? user) {
+    if (_isLoading || _isSigningOut) return;
     final current = _currentUser;
-    // Sign-in completes through [signIn] (which enforces all checks); a
-    // non-null event while signed out is therefore ignored.
-    if (current == null || _isLoading || _isSigningOut) return;
+    if (current == null) {
+      // Firebase immediately emits its current user. Recover a bootstrap
+      // whose first profile read failed without accepting unsolicited sign-ins.
+      if (!_restorePending) return;
+      _restorePending = false;
+      if (user?.status != AccountStatus.active) return;
+      _currentUser = user;
+      _errorMessage = null;
+      notifyListeners();
+      return;
+    }
 
     if (user == null || user.status != AccountStatus.active) {
       _currentUser = null;
@@ -107,6 +118,7 @@ class AuthController extends ChangeNotifier with SafeNotifier {
     required String password,
   }) async {
     if (_isLoading) return false;
+    _restorePending = false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -171,6 +183,7 @@ class AuthController extends ChangeNotifier with SafeNotifier {
   /// follows and its failure is logged rather than thrown. Callers that also
   /// need to wipe session-scoped state should use `SessionController.signOut`.
   Future<void> signOut() async {
+    _restorePending = false;
     _isSigningOut = true;
     _currentUser = null;
     _errorMessage = null;

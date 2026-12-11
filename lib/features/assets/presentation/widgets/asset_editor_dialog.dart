@@ -7,6 +7,7 @@ import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/access/domain/models/branch_summary.dart';
 import 'package:workaxis/features/assets/domain/models/employee_asset.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
+import 'package:workaxis/features/employees/presentation/screens/widgets/staff_picker.dart';
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 
@@ -15,7 +16,8 @@ class AssetEditorDialog extends StatefulWidget {
     super.key,
     required this.organizationId,
     required this.branches,
-    required this.employees,
+    this.employees = const [],
+    this.pickAssignee,
     required this.onSave,
     required this.actionErrorMessage,
     this.canAssignManagers = false,
@@ -26,6 +28,11 @@ class AssetEditorDialog extends StatefulWidget {
   final String organizationId;
   final List<BranchSummary> branches;
   final List<OrganizationMember> employees;
+  final Future<OrganizationMember?> Function(
+    BuildContext context,
+    String branchId,
+  )?
+  pickAssignee;
   final EmployeeAsset? asset;
   final String? fixedBranchId;
   final Future<bool> Function(EmployeeAsset asset) onSave;
@@ -45,6 +52,7 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
 
   late String? _branchId;
   String? _employeeId;
+  String? _employeeName;
   late AssetStatus _status;
   String? _branchError;
   String? _employeeError;
@@ -102,6 +110,7 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
           : (_availableBranches.isEmpty ? null : _availableBranches.first.id);
     }
     _employeeId = asset?.employeeId;
+    _employeeName = asset?.employeeName;
     _status = asset?.status ?? AssetStatus.assigned;
   }
 
@@ -118,8 +127,9 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final employees = _employeesForBranch;
-    if (_employeeId == null ||
-        !employees.any((employee) => employee.id == _employeeId)) {
+    if (widget.pickAssignee == null &&
+        (_employeeId == null ||
+            !employees.any((employee) => employee.id == _employeeId))) {
       _employeeId = employees.isEmpty ? null : employees.first.id;
     }
 
@@ -209,6 +219,7 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
                       : (value) => setState(() {
                           _branchId = value;
                           _employeeId = null;
+                          _employeeName = null;
                           _branchError = null;
                           _employeeError = null;
                         }),
@@ -226,35 +237,47 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
                   ),
                 ),
               const SizedBox(height: AppSpacing.md),
-              DropdownButtonFormField<String>(
-                key: ValueKey(_branchId),
-                initialValue: _employeeId,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: widget.canAssignManagers
+              if (widget.pickAssignee != null)
+                StaffPickerField(
+                  label: widget.canAssignManagers
                       ? 'Employee or Branch Manager'
                       : 'Employee',
-                  errorText: _employeeError,
+                  value: _employeeName,
+                  error: _employeeError,
+                  onTap: _isSaving || _branchId == null
+                      ? null
+                      : _chooseAssignee,
+                )
+              else
+                DropdownButtonFormField<String>(
+                  key: ValueKey(_branchId),
+                  initialValue: _employeeId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: widget.canAssignManagers
+                        ? 'Employee or Branch Manager'
+                        : 'Employee',
+                    errorText: _employeeError,
+                  ),
+                  items: [
+                    for (final employee in employees)
+                      DropdownMenuItem(
+                        value: employee.id,
+                        child: Text(employee.fullName),
+                      ),
+                  ],
+                  onChanged: employees.isEmpty
+                      ? null
+                      : (value) => setState(() {
+                          _employeeId = value;
+                          _employeeError = null;
+                        }),
+                  hint: Text(
+                    employees.isEmpty
+                        ? 'No employees assigned to this outlet'
+                        : 'Select an employee',
+                  ),
                 ),
-                items: [
-                  for (final employee in employees)
-                    DropdownMenuItem(
-                      value: employee.id,
-                      child: Text(employee.fullName),
-                    ),
-                ],
-                onChanged: employees.isEmpty
-                    ? null
-                    : (value) => setState(() {
-                        _employeeId = value;
-                        _employeeError = null;
-                      }),
-                hint: Text(
-                  employees.isEmpty
-                      ? 'No employees assigned to this outlet'
-                      : 'Select an employee',
-                ),
-              ),
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<AssetStatus>(
                 initialValue: _status,
@@ -311,7 +334,11 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
                     iconData: _isEditing ? Icons.save_outlined : Icons.add,
                     isFullWidth: false,
                     isLoading: _isSaving,
-                    onPressed: _isSaving || employees.isEmpty ? null : _save,
+                    onPressed:
+                        _isSaving ||
+                            (widget.pickAssignee == null && employees.isEmpty)
+                        ? null
+                        : _save,
                   ),
                 ],
               ),
@@ -320,6 +347,18 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
         ),
       ),
     );
+  }
+
+  Future<void> _chooseAssignee() async {
+    final branchId = _branchId;
+    if (branchId == null) return;
+    final member = await widget.pickAssignee!(context, branchId);
+    if (!mounted || member == null || _branchId != branchId) return;
+    setState(() {
+      _employeeId = member.id;
+      _employeeName = member.fullName;
+      _employeeError = null;
+    });
   }
 
   Future<void> _save() async {
@@ -348,7 +387,10 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
       (item) => item.id == _employeeId,
     );
     final employee = employeeMatches.isEmpty ? null : employeeMatches.first;
-    if (employee == null) {
+    final nameForAssignment = widget.pickAssignee == null
+        ? employee?.fullName
+        : _employeeName;
+    if (nameForAssignment == null) {
       setState(() => _employeeError = 'Choose an employee at this outlet.');
       return;
     }
@@ -360,8 +402,8 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
         organizationId: widget.organizationId,
         branchId: _branchId!,
         branchName: branch?.name ?? widget.asset?.branchName ?? '',
-        employeeId: employee.id,
-        employeeName: employee.fullName,
+        employeeId: _employeeId!,
+        employeeName: nameForAssignment,
         name: name,
         category: category,
         assetTag: assetTag,

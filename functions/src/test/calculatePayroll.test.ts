@@ -89,6 +89,46 @@ test("overtime is paid only once approved and never beyond the hours worked", ()
   assert.equal(run(5).approvedOvertimeHours, 2);
 });
 
+test("accepted overtime pays for day-off and overtime-only work without substituting it for base hours", () => {
+  const session = (day: string, hours: number, approvedOvertimeHours: number) => ({
+    workDate: `2026-11-${day}`,
+    checkInAt: new Date(`2026-11-${day}T03:30:00Z`),
+    checkOutAt: new Date(`2026-11-${day}T0${3 + hours}:30:00Z`),
+    approvedOvertimeHours,
+    overtimeRequestIds: ["accepted-window"],
+  });
+  const result = calculatePayroll({
+    ...fullMonth,
+    basis: "hours",
+    overtimeEnabled: true,
+    attendance: [session("01", 2, 2), session("02", 2, 2), session("03", 4, 1)],
+  });
+  assert.equal(result.actualHours, 8);
+  assert.equal(result.approvedOvertimeHours, 5);
+  assert.equal(result.overtimePay, 750);
+  assert.equal(result.payableHours, 3);
+  assert.equal(result.payableWorkdays, 1);
+  assert.equal(result.grossPay, 1200);
+});
+
+test("accepted-window hours cannot exceed time worked by their session", () => {
+  const result = calculatePayroll({
+    ...fullMonth,
+    basis: "hours",
+    overtimeEnabled: true,
+    attendance: [{
+      workDate: "2026-11-02",
+      checkInAt: new Date("2026-11-02T03:30:00Z"),
+      checkOutAt: new Date("2026-11-02T05:30:00Z"),
+      breaks: [{ startAt: new Date("2026-11-02T04:00:00Z"), endAt: new Date("2026-11-02T04:30:00Z") }],
+      approvedOvertimeHours: 10,
+      overtimeRequestIds: ["accepted-window"],
+    }],
+  });
+  assert.equal(result.approvedOvertimeHours, 1.5);
+  assert.equal(result.payableHours, 0);
+});
+
 test("a night shift counts on the day it started and an open session counts only until its limit", () => {
   // Monday 9 PM to Tuesday 5 AM (IST) belongs to Monday 2 November.
   const night = calculatePayroll({

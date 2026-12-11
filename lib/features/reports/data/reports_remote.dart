@@ -75,6 +75,7 @@ class DataConnectReportsRemote implements ReportsRemote {
   ) async {
     final data = await _gateway.call('GetBranchStats', {
       'branchId': branchId,
+      'view': 'returns',
       'from': _ts(range.from),
       'to': _ts(range.to),
     });

@@ -16,6 +16,7 @@ abstract interface class ReturnsRemote {
     required String employeeUid,
     required int limit,
     int offset = 0,
+    String? cursor,
     ReturnStatus? status,
     String? query,
   });
@@ -27,6 +28,7 @@ abstract interface class ReturnsRemote {
     required BranchSummary branch,
     required int limit,
     int offset = 0,
+    String? cursor,
     ReturnQueue? queue,
     ReturnStatus? status,
     String? query,
@@ -38,6 +40,7 @@ abstract interface class ReturnsRemote {
     required String organizationId,
     required int limit,
     int offset = 0,
+    String? cursor,
     String? branchId,
     ReturnStatus? status,
     String? query,

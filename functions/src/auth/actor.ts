@@ -11,18 +11,26 @@ import { type AccountStatus, type Actor, isPlatformRole } from "./roles";
  * A refused caller gets the specific reason (see accessIssues.ts).
  */
 export async function resolveActor(request: CallableRequest<unknown>): Promise<Actor> {
+  return (await resolveActorWithMember(request)).actor;
+}
+
+export async function resolveActorWithMember(request: CallableRequest<unknown>): Promise<{
+  actor: Actor;
+  member: MemberRecord;
+}> {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Sign in required.");
   const member = await getMemberByAuthUid(uid);
   if (!member) throw denied();
   const issue = accessIssueFor(member, member.licenseToday);
   if (issue) throw denied(ACCESS_ISSUE_MESSAGES[issue]);
-  return {
+  const actor: Actor = {
     uid,
     role: member.role,
     organizationId: member.organizationId,
     branchIds: member.activeBranchIds,
   };
+  return { actor, member };
 }
 
 /**

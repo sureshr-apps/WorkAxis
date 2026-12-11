@@ -24,6 +24,7 @@ abstract interface class ReturnsRepository {
     ReturnStatus? status,
     String? query,
     int offset = 0,
+    String? cursor,
     int limit = defaultPageSize,
   });
 

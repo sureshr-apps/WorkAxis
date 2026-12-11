@@ -1,7 +1,7 @@
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { onCall } from "firebase-functions/v2/https";
-import { resolveActor } from "../auth/actor";
+import { resolveActorWithMember } from "../auth/actor";
 import {
   ENTRIES,
   SESSION_STATE,
@@ -11,8 +11,10 @@ import {
   shiftFields,
 } from "../attendance/attendanceStore";
 import { loadEntryAlerts, planAlertClosures } from "../attendance/locationAlertStore";
+import { punchReceipt, replayPunch } from "../attendance/punchReceipt";
 import { locationTracking } from "../attendance/locationTracking";
 import { assertNoActiveOffSiteShift } from "../attendance/offSiteHours";
+import { lockAttendanceTransitions } from "../attendance/attendanceTransitionLock";
 import { scheduleForCheckIn, windowCovering } from "../attendance/overtimeCoverage";
 import { loadWindowsForWorkDate, type OvertimeWindow } from "../attendance/overtimeWindows";
 import { attendanceTiming, sessionDeadlines } from "../attendance/sessionPolicy";
@@ -27,10 +29,9 @@ import {
   type PunchKind,
 } from "../attendance/punchRules";
 import { attachmentsBucketName, callableOptions } from "../config";
-import { denied, guarded, notFound, precondition } from "../errors";
+import { denied, guarded, invalid, notFound, precondition } from "../errors";
 import { getDb } from "../db";
 import { getBranch } from "../sql/branches";
-import { getMemberByAuthUid } from "../sql/members";
 import { workDateStart, workDateString } from "../time/workDate";
 import { asBag, optString, reqEnum, reqNumber, reqString } from "../util/input";
 
@@ -43,6 +44,7 @@ type StoredBreak = {
 
 const MAX_SELFIE_AGE_MS = 15 * 60 * 1000;
 const MAX_SELFIE_SIZE_BYTES = 5 * 1024 * 1024;
+const RECEIPT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const toDate = (t: Timestamp | undefined): Date | undefined => t?.toDate();
 
@@ -68,7 +70,7 @@ function readState(data: FirebaseFirestore.DocumentData | undefined): DayState {
  */
 export const recordAttendancePunch = onCall(callableOptions, (request) =>
   guarded(async () => {
-    const actor = await resolveActor(request);
+    const { actor, member } = await resolveActorWithMember(request);
     if (actor.role !== "employee" && actor.role !== "branchManager") {
       throw denied();
     }
@@ -76,8 +78,11 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     const bag = asBag(request.data);
     const kind: PunchKind = reqEnum(bag, "kind", PUNCH_KINDS);
     const selfiePath = optString(bag, "selfiePath", 1, 512);
-    const member = await getMemberByAuthUid(actor.uid);
-    if (!member) throw denied();
+    const requestId = optString(bag, "requestId", 36, 36);
+    if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+      throw invalid("requestId must be a UUID.");
+    }
+    const requestedBranchId = optString(bag, "branchId", 1, 100);
 
     const now = new Date();
     const firestore = getFirestore();
@@ -85,7 +90,12 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     // One open-session document per employee, whatever the date, so a night
     // shift (or overtime) can be closed after midnight.
     const stateRef = firestore.collection(SESSION_STATE).doc(actor.uid);
-    const initialState = await stateRef.get();
+    const receiptRef = requestId
+      ? firestore.collection("attendance_punch_receipts").doc(`${actor.uid}_${requestId}`)
+      : null;
+    const [initialState, priorReceipt] = await firestore.getAll(stateRef, ...(receiptRef ? [receiptRef] : []));
+    const replay = replayPunch(priorReceipt?.data(), actor, kind, requestedBranchId);
+    if (replay) return replay;
     const activeEntryId = typeof initialState.get("activeEntryId") === "string"
       ? initialState.get("activeEntryId") as string
       : null;
@@ -125,12 +135,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
 
     if (kind === "checkIn") {
       const todayStr = workDateString(now);
-      const [, settingsSnap, spans, loadedWindows] = await Promise.all([
-        assertNoActiveOffSiteShift(
-          db,
-          [actor.uid],
-          "Finish your off-site assignment before checking in.",
-        ),
+      const [settingsSnap, spans, loadedWindows] = await Promise.all([
         settingsRef.get(),
         loadScheduleSpans(db, member.id, todayStr),
         loadWindowsForWorkDate(db, branch.organizationId, actor.uid, todayStr),
@@ -155,15 +160,18 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     const ref = activeEntryId ? entries.doc(activeEntryId) : null;
     const newEntryRef = kind === "checkIn" ? entries.doc() : null;
     const stamp = Timestamp.fromDate(now);
-    let distanceMeters: number | null = null;
     // Accepted overtime windows decide the overtime a check-out earns; they
     // are read here, like the schedule, because they live in SQL.
     const windows = kind === "checkOut"
       ? await loadWindowsForWorkDate(db, branch.organizationId, actor.uid, workDate)
       : [];
 
-    await firestore.runTransaction(async (tx) => {
-      distanceMeters = null;
+    const record = () => firestore.runTransaction(async (tx) => {
+      if (receiptRef) {
+        const existing = replayPunch((await tx.get(receiptRef)).data(), actor, kind, requestedBranchId);
+        if (existing) return existing;
+      }
+      let distanceMeters: number | null = null;
       const state = await tx.get(stateRef);
       const guardedEntryId = typeof state.get("activeEntryId") === "string"
         ? state.get("activeEntryId") as string
@@ -176,6 +184,17 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
         throw precondition("Your active attendance session changed. Refresh and try again.");
       }
       const targetRef = kind === "checkIn" ? newEntryRef! : ref!;
+      const saveReceipt = (entry: FirebaseFirestore.DocumentData) => {
+        const receipt = punchReceipt(targetRef.id, kind, now, workDate, distanceMeters, entry);
+        if (receiptRef) {
+          tx.create(receiptRef, {
+            organizationId: branch.organizationId,
+            receipt,
+            expireAt: Timestamp.fromMillis(now.getTime() + RECEIPT_TTL_MS),
+          });
+        }
+        return receipt;
+      };
       const snap = kind === "checkIn" ? null : await tx.get(targetRef);
       const settings = await tx.get(settingsRef);
       if (
@@ -232,7 +251,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           shift!.shiftDate,
         );
         const deadlines = sessionDeadlines(now, scheduled, timing);
-        tx.create(newEntryRef!, {
+        const entryData = {
           id: newEntryRef!.id,
           organizationId: branch.organizationId,
           branchId,
@@ -249,7 +268,8 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           source: "employee-app",
           ...shiftFields(scheduled, deadlines),
           createdAt: FieldValue.serverTimestamp(),
-        });
+        };
+        tx.create(targetRef, entryData);
         tx.set(stateRef, sessionStateData({
           employeeId: actor.uid,
           organizationId: branch.organizationId,
@@ -260,7 +280,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           deadlines,
           trackingExpected: locationTracking(settings.data()).enabled,
         }));
-        return;
+        return saveReceipt(entryData);
       }
       const stored = (data?.breaks as StoredBreak[] | undefined) ?? [];
       if (kind === "checkOut") {
@@ -277,28 +297,31 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           now,
           locationTracking(settings.data()).countGapsAsUnauthorized,
         );
-        await recomputeDayOvertime(firestore, tx, actor.uid, branch.organizationId, workDate, windows, {
+        const changes = {
+          checkOutAt: stamp,
+          open: false,
+          ...(alertPlan.updates.length ? alertPlan.totals : {}),
+          ...(selfiePath ? { checkOutSelfiePath: selfiePath } : {}),
+          ...(late ? { checkoutStatus: "late", reviewStatus: "needsReview" } : {}),
+        };
+        const overtime = await recomputeDayOvertime(firestore, tx, actor.uid, branch.organizationId, workDate, windows, {
           id: targetRef.id,
           checkOutAt: now,
-          extra: {
-            checkOutAt: stamp,
-            open: false,
-            ...(alertPlan.updates.length ? alertPlan.totals : {}),
-            ...(selfiePath ? { checkOutSelfiePath: selfiePath } : {}),
-            ...(late ? { checkoutStatus: "late", reviewStatus: "needsReview" } : {}),
-          },
+          extra: changes,
         });
         for (const update of alertPlan.updates) tx.update(update.ref, update.data);
         tx.delete(stateRef);
-      } else if (kind === "breakStart") {
-        tx.update(targetRef, {
-          breaks: [
-            ...stored,
-            { startAt: stamp, ...(selfiePath ? { startSelfiePath: selfiePath } : {}) },
-          ],
+        return saveReceipt({
+          ...data,
+          ...changes,
+          overtimeStatus: overtime.overtimeStatus,
+          potentialOvertimeHours: overtime.potentialOvertimeHours,
+          approvedOvertimeHours: overtime.approvedOvertimeHours,
         });
-      } else {
-        const next = stored.map((b) =>
+      }
+      const breaks = kind === "breakStart"
+        ? [...stored, { startAt: stamp, ...(selfiePath ? { startSelfiePath: selfiePath } : {}) }]
+        : stored.map((b) =>
           b.endAt
             ? b
             : {
@@ -307,18 +330,15 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
                 ...(selfiePath ? { endSelfiePath: selfiePath } : {}),
               },
         );
-        tx.update(targetRef, { breaks: next });
-      }
+      tx.update(targetRef, { breaks });
+      return saveReceipt({ ...data, breaks });
     });
-
-    return {
-      entryId: newEntryRef?.id ?? activeEntryId,
-      kind,
-      recordedAt: now.toISOString(),
-      workDate,
-      distanceMeters:
-        distanceMeters === null ? null : Math.round(distanceMeters),
-    };
+    if (kind !== "checkIn") return await record();
+    return await db.transaction(async (tx) => {
+      await lockAttendanceTransitions(tx, [actor.uid]);
+      await assertNoActiveOffSiteShift(tx, [actor.uid], "Finish your off-site assignment before checking in.");
+      return record();
+    });
   }),
 );
 

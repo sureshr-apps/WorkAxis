@@ -11,7 +11,7 @@ import 'package:workaxis/features/attendance/domain/repositories/attendance_exce
 import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/active_geofence_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_correction_dialog.dart';
-import 'package:workaxis/features/employee_home/presentation/screens/widgets/hero_attendance_card.dart';
+import 'package:workaxis/features/employee_home/presentation/screens/widgets/live_hero_attendance_card.dart';
 import 'package:workaxis/features/employee_home/presentation/services/self_attendance_action_coordinator.dart';
 
 /// Shows the existing employee self-punch controls to Branch Managers only
@@ -213,11 +213,10 @@ class _BranchManagerSelfAttendanceCardState
           const SizedBox(height: AppSpacing.md),
           LayoutBuilder(
             builder: (context, constraints) {
-              final hero = HeroAttendanceCard(
+              final hero = LiveHeroAttendanceCard(
+                controller: controller,
                 summary: summary,
-                isProcessing:
-                    controller.isActionProcessing || _isPreparingAction,
-                processingAction: controller.processingAction,
+                isPreparingAction: _isPreparingAction,
                 onPrimaryAction: () => _handleAction(controller),
                 onCheckOut: () => _handleAction(controller, checkOut: true),
               );

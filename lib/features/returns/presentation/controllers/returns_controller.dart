@@ -50,6 +50,8 @@ class ReturnsController extends ChangeNotifier
   /// Always replaced, never mutated: repositories may hand back const lists.
   List<ReturnItem> _items = const [];
   int _total = 0;
+  String? _nextCursor;
+  bool _usesCursor = false;
   ReturnStatusCounts _scopeCounts = ReturnStatusCounts.empty;
   ReturnStatusCounts _queueCounts = ReturnStatusCounts.empty;
   ReturnStatus? _statusFilter;
@@ -76,7 +78,9 @@ class ReturnsController extends ChangeNotifier
 
   /// Rows on the server matching the current filters (not just loaded ones).
   int get matchingCount => _total;
-  bool get hasMore => _items.length < _total;
+  bool get usesCursor => _usesCursor;
+  bool get hasMore =>
+      _usesCursor ? _nextCursor != null : _items.length < _total;
 
   ReturnStatus? get statusFilter => _statusFilter;
   String get searchQuery => _searchQuery;
@@ -112,16 +116,31 @@ class ReturnsController extends ChangeNotifier
   /// Appends the next page when more returns match.
   Future<void> loadMore() async {
     final access = _access;
-    if (access == null || _isLoading || _isLoadingMore || !hasMore) return;
+    if (access == null ||
+        _isLoading ||
+        _isLoadingMore ||
+        !hasMore ||
+        _searchTimer?.isActive == true) {
+      return;
+    }
     final token = _requests.next();
     _isLoadingMore = true;
     _actionErrorMessage = null;
     notifyListeners();
     try {
-      final page = await _fetchPage(access, offset: _items.length);
+      final page = await _fetchPage(
+        access,
+        offset: _items.length,
+        cursor: _nextCursor,
+      );
       if (!_requests.isCurrent(token)) return;
-      _items = List.unmodifiable([..._items, ...page.items]);
-      _total = page.total;
+      final ids = {for (final item in _items) item.id};
+      _items = List.unmodifiable([
+        ..._items,
+        ...page.items.where((item) => ids.add(item.id)),
+      ]);
+      if (!_usesCursor) _total = page.total;
+      _nextCursor = page.nextCursor;
     } catch (e, st) {
       if (!_requests.isCurrent(token)) return;
       _actionErrorMessage = userMessageFor(
@@ -336,6 +355,8 @@ class ReturnsController extends ChangeNotifier
     _actionErrorMessage = null;
     _items = const [];
     _total = 0;
+    _usesCursor = false;
+    _nextCursor = null;
     _scopeCounts = ReturnStatusCounts.empty;
     _queueCounts = ReturnStatusCounts.empty;
     _statusFilter = null;
@@ -365,6 +386,8 @@ class ReturnsController extends ChangeNotifier
       if (!_requests.isCurrent(token)) return;
       _items = List.unmodifiable(page.items);
       _total = page.total;
+      _usesCursor = page.usesCursor;
+      _nextCursor = page.nextCursor;
     } catch (e, st) {
       if (!_requests.isCurrent(token)) return;
       _errorMessage = userMessageFor(
@@ -380,6 +403,7 @@ class ReturnsController extends ChangeNotifier
   Future<PageResult<ReturnItem>> _fetchPage(
     UserAccessContext access, {
     required int offset,
+    String? cursor,
   }) => repository.getReturnsPage(
     access: access,
     activeBranchId: _activeBranchId,
@@ -387,6 +411,7 @@ class ReturnsController extends ChangeNotifier
     status: _statusFilter,
     query: _searchQuery,
     offset: offset,
+    cursor: cursor,
     limit: pageSize,
   );
 
@@ -442,7 +467,7 @@ class ReturnsController extends ChangeNotifier
         _searchQuery.trim().isEmpty;
     if (!visible) return;
     _items = List.unmodifiable([...created, ..._items]);
-    _total += created.length;
+    if (!_usesCursor) _total += created.length;
   }
 
   void _applyReview(ReturnItem before, ReturnItem after) {
@@ -466,7 +491,7 @@ class ReturnsController extends ChangeNotifier
       for (final i in _items)
         if (i.id != before.id) i,
     ];
-    if (remaining.length != _items.length) _total -= 1;
+    if (!_usesCursor && remaining.length != _items.length) _total -= 1;
     _items = List.unmodifiable(remaining);
   }
 }

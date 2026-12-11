@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:workaxis/app/routing/app_routes.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
+import 'package:workaxis/core/errors/app_exceptions.dart';
 import 'package:workaxis/core/widgets/account_card/account_card.dart';
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/platform_users/data/mock_platform_users_repository.dart';
@@ -32,6 +33,14 @@ class _FailingMutationsRepository extends MockPlatformUsersRepository {
   @override
   Future<void> deleteAdministrator(String id) =>
       Future.error(StateError('backend unavailable'));
+}
+
+class _FailingDetailsRepository extends MockPlatformUsersRepository {
+  @override
+  Future<PlatformAdministrator?> getAdministratorById(String id) =>
+      Future.error(
+        const NetworkException('details offline', 'Details are offline.'),
+      );
 }
 
 void main() {
@@ -117,6 +126,26 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField).first);
     expect(field.controller?.text, 'Warner');
   });
+
+  for (final screen in [
+    const PlatformAdministratorDetailsScreen(administratorId: 'pa-1'),
+    const PlatformAdministratorFormScreen(administratorId: 'pa-1'),
+  ]) {
+    testWidgets('${screen.runtimeType} displays the record-specific failure', (
+      tester,
+    ) async {
+      controller.dispose();
+      controller = PlatformUsersController(
+        repository: _FailingDetailsRepository(),
+      );
+      final list = controller.loadAdministrators();
+      await pump(tester, screen);
+      await tester.pumpAndSettle();
+      await list;
+      expect(find.text('Details are offline.'), findsOneWidget);
+      expect(controller.errorMessage, isNull);
+    });
+  }
 
   testWidgets('a failed status change surfaces the action error', (
     tester,

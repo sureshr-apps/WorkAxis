@@ -3,13 +3,13 @@ import { describe, it } from "node:test";
 import {
   deliverReminders,
   reminderKey,
+  shiftReminderDateRanges,
   shiftStartsDue,
   type ReminderDelivery,
   type ScheduledEmployee,
   type ScheduledReminder,
 } from "../attendance/scheduledReminders";
 import type { PushMessage } from "../notifications/messages";
-import type { Notifier } from "../notifications/push";
 import type { ScheduleSpan } from "../attendance/shiftWindow";
 
 // Times are Asia/Kolkata (+05:30). 23 Nov 2026 is a Monday.
@@ -27,6 +27,12 @@ const employee = (uid: string, shiftHours: string, extra: Partial<ScheduleSpan> 
 });
 
 describe("shift start reminders", () => {
+  it("limits indexed schedule reads to local minutes across midnight", () => {
+    assert.deepEqual(shiftReminderDateRanges(ist("2026-11-24T00:05:00")), [
+      { day: "2026-11-23", first: 1430, last: 1439 },
+      { day: "2026-11-24", first: 0, last: 5 },
+    ]);
+  });
   it("finds shifts that started in the last 15 minutes", () => {
     const due = shiftStartsDue(
       [employee("a", "06:00 AM - 02:00 PM"), employee("b", "09:00 AM - 05:00 PM")],
@@ -87,18 +93,17 @@ describe("delivering reminders", () => {
   function rig(options: { checkedIn?: boolean; onLeave?: boolean } = {}) {
     const sent: { uids: string[]; message: PushMessage }[] = [];
     const claimed = new Set<string>();
-    const notifier: Notifier = {
-      async notify(recipients, message) {
-        sent.push({ uids: recipients.map((r) => r.uid), message });
-      },
-    };
     const delivery: ReminderDelivery = {
       checks: {
         alreadyCheckedIn: async () => options.checkedIn === true,
         onLeave: async () => options.onLeave === true,
       },
-      ledger: { claim: async (id) => (claimed.has(id) ? false : (claimed.add(id), true)) },
-      notifier,
+      async submit(id, recipients, message) {
+        if (claimed.has(id)) return false;
+        sent.push({ uids: recipients.map((r) => r.uid), message });
+        claimed.add(id);
+        return true;
+      },
       recipients: async (uid) => [{ uid, role: "employee" }],
     };
     return { sent, delivery };
@@ -147,5 +152,7 @@ describe("delivering reminders", () => {
     };
     await deliverReminders([shiftStart, overtimeStart], delivery);
     assert.deepEqual(sent.map((s) => s.message.type), ["overtimeStart"]);
+    await deliverReminders([shiftStart], delivery);
+    assert.deepEqual(sent.map((s) => s.message.type), ["overtimeStart", "shiftStart"]);
   });
 });

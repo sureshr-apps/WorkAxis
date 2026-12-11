@@ -1,13 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:workaxis/app/theme/app_theme.dart';
+import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart'
     as att;
 import 'package:workaxis/features/employee_home/domain/models/attendance_session.dart';
+import 'package:workaxis/features/branch_dashboard/presentation/screens/widgets/branch_manager_self_attendance_card.dart';
+import 'package:workaxis/features/employee_home/data/mock_employee_home_repository.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_state.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_home_summary.dart';
 import 'package:workaxis/features/employee_home/presentation/models/checkout_notice.dart';
+import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/hero_attendance_card.dart';
+
+import '../../helpers/access_fixtures.dart';
+
+class _RunningShiftRepository extends MockEmployeeHomeRepository {
+  _RunningShiftRepository()
+    : super(
+        delay: Duration.zero,
+        requireBranchManagerAttendanceByDefault: true,
+      );
+
+  @override
+  Future<EmployeeHomeSummary> getEmployeeHomeSummary({
+    required UserAccessContext access,
+    bool requestLocationPermission = false,
+  }) async => _summary(_nightShift());
+}
 
 final DateTime _checkIn = DateTime.utc(2026, 11, 6, 15, 30); // 21:00 IST
 
@@ -80,6 +101,55 @@ Future<void> _pumpHero(WidgetTester tester, CheckoutNotice? notice) =>
     );
 
 void main() {
+  testWidgets(
+    'manager attendance updates the clock and notice without a reload',
+    (tester) async {
+      var now = _ist(7, 5, 14);
+      final controller = EmployeeHomeController(
+        repository: _RunningShiftRepository(),
+        now: () => now,
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: controller,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: BranchManagerSelfAttendanceCard(
+                  access: branchManagerAccess(branchIds: ['br-01']),
+                  branchId: 'br-01',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Shift ended'), findsNothing);
+      expect(
+        tester
+            .widget<HeroAttendanceCard>(find.byType(HeroAttendanceCard))
+            .summary
+            .elapsedActive,
+        '8h 14m',
+      );
+      now = _ist(7, 5, 16);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Shift ended'), findsOneWidget);
+      expect(
+        tester
+            .widget<HeroAttendanceCard>(find.byType(HeroAttendanceCard))
+            .summary
+            .elapsedActive,
+        '8h 16m',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.reset();
+    },
+  );
+
   group('CheckoutNotice', () {
     test('nothing while the shift is running', () {
       expect(CheckoutNotice.of(_nightShift(), _ist(7, 2)), isNull);

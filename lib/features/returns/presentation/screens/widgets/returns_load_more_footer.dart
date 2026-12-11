@@ -22,7 +22,10 @@ class ReturnsLoadMoreFooter extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            'Showing ${controller.items.length} of ${controller.matchingCount}',
+            controller.usesCursor && controller.matchingCount == 0
+                ? 'Showing ${controller.items.length} '
+                      '${controller.items.length == 1 ? 'return' : 'returns'}'
+                : 'Showing ${controller.items.length} of ${controller.matchingCount}',
             style: AppTypography.bodySmall.copyWith(
               color: AppColors.onSurfaceVariant,
             ),

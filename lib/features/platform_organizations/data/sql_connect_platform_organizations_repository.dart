@@ -149,7 +149,7 @@ class SqlConnectPlatformOrganizationsRepository
         'setOrganizationStatus left $failed members unsynchronized',
         userMessage:
             'The organization status changed, but $failed member accounts '
-            'could not be updated. Try the change again to finish.',
+            'could not be updated immediately. Account updates will retry automatically.',
       );
     }
     return _require(id);

@@ -20,6 +20,8 @@ void main() {
   testWidgets(
     'tapping an employee tile opens details and the breadcrumb returns to the directory',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final dataSource = MockAccessDataSource();
       final accessController = AccessController(
         accessRepository: MockAccessRepository(
@@ -80,6 +82,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final firstCard = find.byType(OrganizationMemberCard).first;
+      expect(
+        find.ancestor(of: firstCard, matching: find.byType(IntrinsicHeight)),
+        findsNothing,
+      );
       await tester.tap(find.byType(OrganizationMemberCard).first);
       await tester.pumpAndSettle();
 

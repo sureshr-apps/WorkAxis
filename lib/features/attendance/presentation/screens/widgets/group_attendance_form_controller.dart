@@ -6,6 +6,8 @@ import 'package:workaxis/features/access/domain/models/user_access_context.dart'
 import 'package:workaxis/features/attendance/domain/models/attendance_entry.dart';
 import 'package:workaxis/features/attendance/domain/models/group_attendance_request.dart';
 import 'package:workaxis/features/attendance/domain/services/group_attendance_eligibility.dart';
+import 'package:workaxis/features/authentication/domain/models/account_status.dart';
+import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
 
@@ -27,6 +29,7 @@ class GroupAttendanceFormController extends ChangeNotifier {
                : null);
 
   static const shifts = ['Morning Shift', 'Afternoon Shift', 'Night Shift'];
+  static const maxAttendees = GroupAttendanceRequest.maxAttendees;
   static const _eligibility = GroupAttendanceEligibility();
 
   final UserAccessContext access;
@@ -41,12 +44,19 @@ class GroupAttendanceFormController extends ChangeNotifier {
 
   String? _branchId;
   final DateTime _selectedDate;
+  late final Set<String> _recordedIds = {
+    for (final entry in existingEntries)
+      if (_eligibility.isRecorded(entry, _selectedDate)) entry.employeeId,
+  };
   TimeOfDay _time = const TimeOfDay(hour: 8, minute: 30);
   String _shift = shifts.first;
   AttendanceStatus _status = AttendanceStatus.present;
   List<OrganizationMember> _members = const [];
   final Set<String> _selectedIds = {};
   bool _isLoadingMembers = true;
+  bool _isLoadingMore = false;
+  bool _hasMoreMembers = false;
+  int _nextOffset = 0;
   bool _isSubmitting = false;
   String? _errorMessage;
   String _searchQuery = '';
@@ -59,19 +69,19 @@ class GroupAttendanceFormController extends ChangeNotifier {
   String get shift => _shift;
   AttendanceStatus get status => _status;
   bool get isLoadingMembers => _isLoadingMembers;
+  bool get isLoadingMore => _isLoadingMore;
+  bool get hasMoreMembers => _hasMoreMembers;
   bool get isSubmitting => _isSubmitting;
   String? get errorMessage => _errorMessage;
   int get selectedCount => _selectedIds.length;
   int get memberCount => _members.length;
+  bool get isSelectionFull => selectedCount >= maxAttendees;
   bool isSelected(OrganizationMember member) =>
       _selectedIds.contains(member.id);
 
   /// Whether [member] already has a check-in on the selected day.
-  bool isRecorded(OrganizationMember member) => _eligibility.hasRecorded(
-    _eligibility.attendanceId(member),
-    existingEntries,
-    _selectedDate,
-  );
+  bool isRecorded(OrganizationMember member) =>
+      _recordedIds.contains(_eligibility.attendanceId(member));
 
   /// Roster rows matching the search box.
   List<OrganizationMember> get visibleMembers {
@@ -86,29 +96,54 @@ class GroupAttendanceFormController extends ChangeNotifier {
   }
 
   Future<void> loadMembers() async {
+    _members = const [];
+    _selectedIds.clear();
+    _hasMoreMembers = false;
+    _nextOffset = 0;
+    _isLoadingMore = false;
+    await _loadPage(append: false);
+  }
+
+  Future<void> loadMoreMembers() async {
+    if (_isLoadingMembers || _isLoadingMore || !_hasMoreMembers) return;
+    await _loadPage(append: true);
+  }
+
+  Future<void> _loadPage({required bool append}) async {
     final token = ++_loadToken;
-    _isLoadingMembers = true;
+    _isLoadingMembers = !append;
+    _isLoadingMore = append;
     _errorMessage = null;
     _notify();
     try {
-      final all = await membersRepository.getMembers(
+      final page = await membersRepository.staffChoices(
         access: access,
-        activeBranchId: _branchId,
+        branchId: _branchId,
+        role: UserRole.employee,
+        status: AccountStatus.active,
+        offset: _nextOffset,
+        limit: 100,
       );
       if (_disposed || token != _loadToken) return;
-      _members = _eligibility.eligibleMembers(all, branchId: _branchId);
-      _selectedIds
-        ..clear()
-        ..addAll(
-          _eligibility
-              .unrecordedMembers(
-                _members,
-                branchId: _branchId,
-                entries: existingEntries,
-                day: _selectedDate,
-              )
+      final loaded = {for (final member in _members) member.id};
+      final additions = _eligibility.eligibleMembers(
+        page.items,
+        branchId: _branchId,
+      );
+      _members = [
+        ..._members,
+        ...additions.where((member) => loaded.add(member.id)),
+      ];
+      _hasMoreMembers = page.hasMore;
+      _nextOffset = page.nextOffset;
+      if (!append) {
+        _selectedIds.addAll(
+          _members
+              .where((m) => !isRecorded(m))
+              .take(maxAttendees)
               .map((m) => m.id),
         );
+      }
     } catch (e, st) {
       if (_disposed || token != _loadToken) return;
       _errorMessage = userMessageFor(
@@ -118,6 +153,7 @@ class GroupAttendanceFormController extends ChangeNotifier {
       );
     }
     _isLoadingMembers = false;
+    _isLoadingMore = false;
     _notify();
   }
 
@@ -147,12 +183,14 @@ class GroupAttendanceFormController extends ChangeNotifier {
   }
 
   void toggle(OrganizationMember member, bool selected) {
+    if (selected && (isSelectionFull || isRecorded(member))) return;
     selected ? _selectedIds.add(member.id) : _selectedIds.remove(member.id);
     _notify();
   }
 
   void selectAllUnrecorded() {
     for (final m in _members.where((m) => !isRecorded(m))) {
+      if (isSelectionFull) break;
       _selectedIds.add(m.id);
     }
     _notify();
@@ -166,6 +204,7 @@ class GroupAttendanceFormController extends ChangeNotifier {
   /// Submits the batch. Returns true only when it was recorded; otherwise
   /// [errorMessage] explains why.
   Future<bool> submit() async {
+    if (_isLoadingMembers || _isSubmitting) return false;
     final branch = _branchId;
     if (branch == null) {
       _errorMessage = 'Please select a branch.';

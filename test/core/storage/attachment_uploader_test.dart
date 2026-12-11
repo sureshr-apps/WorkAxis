@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workaxis/core/storage/attachment_storage.dart';
 import 'package:workaxis/core/storage/attachment_uploader.dart';
 
 class _CountingStorage implements AttachmentStorage {
   final List<String> uploads = [];
+  Completer<void>? uploadGate;
 
   @override
   Future<String> upload({
@@ -12,7 +15,9 @@ class _CountingStorage implements AttachmentStorage {
     required AttachmentKind kind,
   }) async {
     uploads.add(localPath);
-    return 'organizations/$organizationId/${kind.folder}/${uploads.length}.jpg';
+    final index = uploads.length;
+    await uploadGate?.future;
+    return 'organizations/$organizationId/${kind.folder}/$index.jpg';
   }
 
   @override
@@ -106,5 +111,40 @@ void main() {
       expect(second, first);
       expect(storage.uploads, hasLength(1));
     });
+
+    test('same local image uses separate destinations', () async {
+      Future<String?> upload(String org, AttachmentKind kind) => uploader
+          .ensureStored('/tmp/shared.jpg', organizationId: org, kind: kind);
+      final urls = await Future.wait([
+        upload('org-1', AttachmentKind.profilePhoto),
+        upload('org-1', AttachmentKind.aadhaarDocument),
+        upload('org-2', AttachmentKind.profilePhoto),
+      ]);
+      expect(urls, [
+        'organizations/org-1/profile-photos/1.jpg',
+        'organizations/org-1/aadhaar-documents/2.jpg',
+        'organizations/org-2/profile-photos/3.jpg',
+      ]);
+    });
+
+    test(
+      'shares an in-flight upload and discards its cache result after reset',
+      () async {
+        final gate = storage.uploadGate = Completer<void>();
+        Future<String?> upload() => uploader.ensureStored(
+          '/tmp/pending.jpg',
+          organizationId: 'org-1',
+          kind: AttachmentKind.profilePhoto,
+        );
+        final first = upload();
+        final duplicate = upload();
+        expect(storage.uploads, hasLength(1));
+        uploader.reset();
+        gate.complete();
+        expect(await first, await duplicate);
+        expect(await upload(), 'organizations/org-1/profile-photos/2.jpg');
+        expect(storage.uploads, hasLength(2));
+      },
+    );
   });
 }

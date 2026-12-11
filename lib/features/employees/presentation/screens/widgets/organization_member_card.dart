@@ -150,7 +150,12 @@ class _MemberAvatar extends StatelessWidget {
           ? ClipOval(
               child: SizedBox.square(
                 dimension: 44,
-                child: AttachmentImage(reference: photo, iconSize: 20),
+                child: AttachmentImage(
+                  reference: photo,
+                  iconSize: 20,
+                  cacheWidth: (44 * MediaQuery.devicePixelRatioOf(context))
+                      .ceil(),
+                ),
               ),
             )
           : Text(

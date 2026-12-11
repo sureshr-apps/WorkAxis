@@ -230,7 +230,8 @@ export async function healOffSiteHours(db: SqlExecutor, firestore: Firestore): P
       WHERE finish_without_return AND attendance_entry_id IS NULL
         AND status IN ('completed', 'unable_to_complete')
         AND latest_milestone_at > now() - interval '14 days'
-      ORDER BY latest_milestone_at LIMIT 100`,
+        AND (attendance_retry_at IS NULL OR attendance_retry_at <= now())
+      ORDER BY attendance_retry_at NULLS FIRST, latest_milestone_at, id LIMIT 100`,
     [],
   );
   let healed = 0;
@@ -240,11 +241,19 @@ export async function healOffSiteHours(db: SqlExecutor, firestore: Firestore): P
     const results = await Promise.allSettled(
       chunk.map(async ({ id }) => {
         try {
-          return await recordOffSiteHours(db, firestore, id);
+          const entry = await recordOffSiteHours(db, firestore, id);
+          if (entry) return true;
         } catch (error) {
           logger.error("Off-site hours entry failed", { assignmentId: id, error });
-          return false;
         }
+        await db.query(
+          `UPDATE off_site_work_assignment
+              SET attendance_retry_count = attendance_retry_count + 1,
+                  attendance_retry_at = now() + LEAST(360, power(2, LEAST(attendance_retry_count, 8))) * interval '5 minutes'
+            WHERE id = $1 AND attendance_entry_id IS NULL`,
+          [id],
+        );
+        return false;
       }),
     );
     for (const r of results) {

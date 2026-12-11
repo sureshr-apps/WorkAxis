@@ -1,15 +1,12 @@
 import { logger } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
-import { refreshProjection } from "../accounts/target";
+import { queueOrganizationProjection, reconcileOrganizationProjections } from "../accounts/organizationProjection";
 import { resolveActor } from "../auth/actor";
 import { isPlatformRole } from "../auth/roles";
 import { callableOptions } from "../config";
 import { denied, guarded, notFound } from "../errors";
-import { getOrganization, setOrganizationStatusSql } from "../sql/branches";
-import { listMembersOfOrganization } from "../sql/members";
+import { getDb } from "../db";
 import { asBag, reqEnum, reqString } from "../util/input";
-
-const CHUNK = 20;
 
 /**
  * setOrganizationStatus (callable, asia-south1) - platform roles only.
@@ -26,24 +23,21 @@ export const setOrganizationStatus = onCall(callableOptions, (request) =>
     const organizationId = reqString(bag, "organizationId", 1, 100);
     const status = reqEnum(bag, "status", ["active", "suspended"] as const);
 
-    if (!(await getOrganization(organizationId))) throw notFound("Organization not found.");
-    await setOrganizationStatusSql(organizationId, status);
-
-    const members = await listMembersOfOrganization(organizationId);
-    let failed = 0;
-    for (let i = 0; i < members.length; i += CHUNK) {
-      const results = await Promise.allSettled(
-        members.slice(i, i + CHUNK).map((m) =>
-          refreshProjection({ ...m, organizationStatus: status }, true),
-        ),
+    const db = await getDb();
+    await db.transaction(async (tx) => {
+      const rows = await tx.query<{ id: string }>(
+        "UPDATE organization SET status = $2 WHERE id = $1 RETURNING id",
+        [organizationId, status],
       );
-      results.forEach((r) => {
-        if (r.status === "rejected") {
-          failed += 1;
-          logger.error("org status projection failed", r.reason);
-        }
-      });
+      if (rows.length === 0) throw notFound("Organization not found.");
+      await queueOrganizationProjection(tx, organizationId);
+    });
+    try {
+      const result = await reconcileOrganizationProjections(db, organizationId);
+      return { organizationId, status, membersUpdated: result.updated, membersFailed: result.failed };
+    } catch (error) {
+      logger.error("Organization projection will resume from its queued job", { organizationId, error: String(error) });
+      return { organizationId, status, membersUpdated: 0, membersFailed: 0 };
     }
-    return { organizationId, status, membersUpdated: members.length - failed, membersFailed: failed };
   }),
 );

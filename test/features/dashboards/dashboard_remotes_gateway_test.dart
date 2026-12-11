@@ -28,7 +28,10 @@ void main() {
     final counts = await DataConnectBranchDashboardRemote(gateway: gateway)
         .loadCounts('b1');
 
-    expect(gateway.singleVarsOf('GetBranchStats'), {'branchId': 'b1'});
+    expect(gateway.singleVarsOf('GetBranchStats'), {
+      'branchId': 'b1',
+      'view': 'dashboard',
+    });
     expect(counts.memberCount, 6);
     expect(counts.scheduledMemberCount, 4);
     expect(counts.returns('pending'), 2);
@@ -62,6 +65,7 @@ void main() {
 
       expect(gateway.singleVarsOf('GetOrganizationDashboardCounts'), {
         'orgId': 'org1',
+        'includeAttendancePopulation': true,
       });
       expect(counts.activeEmployees, 20);
       expect(counts.scheduledEmployees, 18);

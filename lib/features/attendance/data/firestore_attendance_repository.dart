@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:workaxis/core/backend/firestore_pages.dart';
 import 'package:workaxis/core/backend/callable_functions.dart';
 import 'package:workaxis/core/ids/request_ids.dart';
 import 'package:workaxis/core/errors/app_exceptions.dart';
@@ -22,7 +23,8 @@ import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 /// keys are computed in the business timezone from the injected clock, never
 /// from the device-local date. Employee punches do not go through here: they
 /// use the `recordAttendancePunch` callable.
-class FirestoreAttendanceRepository implements AttendanceRepository {
+class FirestoreAttendanceRepository
+    implements AttendanceRepository, ProgressiveAttendanceRepository {
   FirestoreAttendanceRepository({
     FirebaseFirestore? firestore,
     Now? now,
@@ -36,7 +38,7 @@ class FirestoreAttendanceRepository implements AttendanceRepository {
 
   /// Firestore batches hold at most 500 writes (one per attendee plus the
   /// audit record).
-  static const int maxGroupAttendees = 200;
+  static const int maxGroupAttendees = GroupAttendanceRequest.maxAttendees;
 
   /// How far back a manager may record a group check-in (see rules).
   static const int maxBackdateDays = 6;
@@ -61,6 +63,29 @@ class FirestoreAttendanceRepository implements AttendanceRepository {
     String? activeBranchId,
     String? employeeId,
   }) async {
+    final entries = <AttendanceEntry>[];
+    await for (final page in loadAttendancePages(
+      access: access,
+      date: date,
+      activeBranchId: activeBranchId,
+      employeeId: employeeId,
+    )) {
+      entries.addAll(page);
+    }
+    entries.sort(
+      (a, b) =>
+          (a.checkInAt ?? a.workDate).compareTo(b.checkInAt ?? b.workDate),
+    );
+    return entries;
+  }
+
+  @override
+  Stream<List<AttendanceEntry>> loadAttendancePages({
+    required UserAccessContext access,
+    required DateTime date,
+    String? activeBranchId,
+    String? employeeId,
+  }) async* {
     try {
       final query = _scopedQuery(
         access: access,
@@ -68,26 +93,15 @@ class FirestoreAttendanceRepository implements AttendanceRepository {
         requestedBranchId: activeBranchId,
         requestedEmployeeId: employeeId,
       ).orderBy(FieldPath.documentId);
-      final entries = <AttendanceEntry>[];
-      QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
-      while (true) {
-        final page =
-            await (cursor == null ? query : query.startAfterDocument(cursor))
-                .limit(maxEntriesPerQuery)
-                .get();
-        entries.addAll(
-          page.docs.map(
-            (doc) => AttendanceEntryMapper.fromData(doc.id, doc.data()),
-          ),
-        );
-        if (page.docs.length < maxEntriesPerQuery) break;
-        cursor = page.docs.last;
+      await for (final page in firestorePages(
+        query,
+        pageSize: maxEntriesPerQuery,
+      )) {
+        yield [
+          for (final doc in page)
+            AttendanceEntryMapper.fromData(doc.id, doc.data()),
+        ];
       }
-      entries.sort(
-        (a, b) =>
-            (a.checkInAt ?? a.workDate).compareTo(b.checkInAt ?? b.workDate),
-      );
-      return entries;
     } catch (e, st) {
       throw mapBackendError(e, st);
     }
@@ -160,8 +174,9 @@ class FirestoreAttendanceRepository implements AttendanceRepository {
       _requireWithinBackdateWindow(workDate);
       final dayKey = BusinessTime.keyOfDate(workDate);
 
+      final requestId = request.requestId ?? RequestIds.uuidV4();
       final response = await _functions.call('recordGroupAttendance', {
-        'requestId': request.requestId ?? RequestIds.uuidV4(),
+        'requestId': requestId,
         'branchId': request.branchId,
         'workDate': dayKey,
         'checkInAt': request.checkInAt.toUtc().toIso8601String(),
@@ -178,14 +193,34 @@ class FirestoreAttendanceRepository implements AttendanceRepository {
           'Group check-in returned invalid entry ids.',
         );
       }
-      final expected = {
+      final legacyIds = {
         for (final a in request.attendees) '${a.employeeId}_$dayKey',
       };
-      if (ids.toSet().difference(expected).isNotEmpty ||
-          ids.toSet().length != expected.length) {
+      final expectedIds = {
+        for (final a in request.attendees)
+          '${a.employeeId}_${dayKey}_${access.user.id}_$requestId',
+      };
+      final returnedIds = ids.cast<String>().toSet();
+      if (returnedIds.length != expectedIds.length ||
+          !(returnedIds.containsAll(expectedIds) ||
+              returnedIds.containsAll(legacyIds))) {
         throw const DatabaseException(
           'Group check-in returned unexpected entry ids.',
         );
+      }
+      final encoded = response['entries'];
+      if (encoded is List && encoded.length == returnedIds.length) {
+        final entries = <AttendanceEntry>[];
+        final seenIds = <String>{};
+        for (final item in encoded) {
+          if (item is! Map || item['id'] is! String) break;
+          final id = item['id'] as String;
+          if (!returnedIds.contains(id) || !seenIds.add(id)) break;
+          entries.add(
+            AttendanceEntryMapper.fromData(id, Map<String, dynamic>.from(item)),
+          );
+        }
+        if (entries.length == returnedIds.length) return entries;
       }
       final snapshots = await Future.wait(
         ids.cast<String>().map((id) => _collection.doc(id).get()),

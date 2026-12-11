@@ -8,6 +8,7 @@ import {
 } from "../../licenses/licenseRenewal";
 import { deriveLicenseStatus, LICENSE_TODAY_SQL } from "../../licenses/licenseStatus";
 import { lockOrganizationLicense, type LockedLicense } from "../../sql/licenses";
+import { queueOrganizationProjection } from "../../accounts/organizationProjection";
 import { requirePlatform } from "../authz";
 import type { OperationRegistry } from "../operation";
 import { select, selectOne } from "../sql";
@@ -136,6 +137,9 @@ async function recordEvent(tx: SqlExecutor, event: LicenseEvent): Promise<void> 
       event.maintenancePrice,
     ],
   );
+  if (event.eventType !== "commercial_terms_modified") {
+    await queueOrganizationProjection(tx, event.organizationId, event);
+  }
 }
 
 function toLicenseView(row: LicenseDetailRow) {

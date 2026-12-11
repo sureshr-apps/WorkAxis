@@ -1,3 +1,4 @@
+import { getDirectoryProfiles } from "./directoryProfiles";
 import { lastSignInTimes } from "../../accounts/signInTimes";
 import { denied } from "../../errors";
 import { optString } from "../../util/input";
@@ -38,6 +39,7 @@ async function withLastSignIn(members: Row[]): Promise<Row[]> {
 // Data Connect `contains` was case-sensitive; here name filters use ILIKE with
 // literal %/_ escaping so search is case-insensitive.
 export const membersOps: OperationRegistry = {
+  GetDirectoryProfiles: getDirectoryProfiles,
   // The caller's own member record (role, org, status) for access resolution.
   GetMyMember: async ({ db, actor }) => {
     const rows = await select<Row>(

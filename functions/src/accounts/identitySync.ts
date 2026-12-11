@@ -1,6 +1,6 @@
 import { withIdentityLocks } from "./identityLocks";
 import { getAuth } from "firebase-admin/auth";
-import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, getFirestore, type Firestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { MAX_INSTANCES, REGION, RUNTIME_SERVICE_ACCOUNT } from "../config";
@@ -8,6 +8,8 @@ import { normalizeIdentity } from "../auth/aliasKeys";
 import { releaseAliases, reserveAliasesTx } from "../firestore/userStore";
 import { getMemberByAuthUid } from "../sql/members";
 import { refreshProjection } from "./target";
+import { reconcileOrganizationProjections } from "./organizationProjection";
+import { getDb } from "../db";
 
 /** Durable intent is saved before cross-store writes. No credentials are stored. */
 export async function queueIdentitySync(uid: string, aliasKeys: string[] = []) {
@@ -63,6 +65,65 @@ export async function syncIdentityWithinLock(
   await refreshProjection(member, true);
 }
 
+export async function runIdentitySyncJobs(
+  firestore: Firestore,
+  now: Date,
+  sync: typeof syncIdentity = syncIdentity,
+): Promise<void> {
+  const stamp = Timestamp.fromDate(now);
+  const jobs = await firestore.collection("identity_sync_jobs")
+    .where("notBefore", "<=", stamp).orderBy("notBefore").limit(50).get();
+  const concurrency = 5;
+  for (let i = 0; i < jobs.docs.length; i += concurrency) {
+    await Promise.all(jobs.docs.slice(i, i + concurrency).map(async (job) => {
+      try {
+        const claimed = await firestore.runTransaction(async (tx) => {
+          const data = (await tx.get(job.ref)).data();
+          if (!data || !(data.notBefore instanceof Timestamp) ||
+              data.notBefore.toMillis() > now.getTime()) return null;
+          const attempts = Number(data.attempts ?? 0) + 1;
+          tx.update(job.ref, {
+            attempts,
+            notBefore: Timestamp.fromMillis(now.getTime() + 180_000),
+          });
+          return { data, attempts };
+        });
+        if (!claimed) return;
+        const { data, attempts } = claimed;
+        let failed = false;
+        try {
+          const aliases = Array.isArray(data.aliasKeys)
+            ? data.aliasKeys.filter((key): key is string => typeof key === "string")
+            : [];
+          await sync(data.uid as string, aliases);
+        } catch (error) {
+          failed = true;
+          logger.error("Identity projection retry failed", {
+            jobId: job.id,
+            errorType: error instanceof Error ? error.name : "unknown",
+          });
+        }
+        await firestore.runTransaction(async (tx) => {
+          const current = await tx.get(job.ref);
+          if (!current.exists || current.get("attempts") !== attempts) return;
+          if (failed) {
+            const minutes = Math.min(60, 2 ** Math.min(attempts - 1, 6));
+            tx.update(job.ref, {
+              notBefore: Timestamp.fromMillis(now.getTime() + minutes * 60_000),
+            });
+          } else {
+            tx.delete(job.ref);
+          }
+        });
+      } catch (error) {
+        logger.error("Identity projection job could not be processed", {
+          jobId: job.id, errorType: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }));
+  }
+}
+
 export const reconcileIdentitySync = onSchedule(
   {
     schedule: "every 1 minutes",
@@ -71,44 +132,9 @@ export const reconcileIdentitySync = onSchedule(
     serviceAccount: RUNTIME_SERVICE_ACCOUNT,
   },
   async () => {
-    const jobs = await getFirestore()
-      .collection("identity_sync_jobs")
-      .where("notBefore", "<=", Timestamp.now())
-      .limit(50)
-      .get();
-    const BATCH_SIZE = 10;
-    for (let i = 0; i < jobs.docs.length; i += BATCH_SIZE) {
-      const chunk = jobs.docs.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(
-        chunk.map(async (job) => {
-          const data = job.data();
-          try {
-            await syncIdentity(
-              data.uid as string,
-              Array.isArray(data.aliasKeys)
-                ? data.aliasKeys.filter(
-                    (key): key is string => typeof key === "string",
-                  )
-                : [],
-            );
-            await job.ref.delete();
-          } catch (error) {
-            logger.error("Identity projection retry failed", {
-              jobId: job.id,
-              errorType: error instanceof Error ? error.name : "unknown",
-            });
-            // Organization deletion may remove this job after the scheduler has
-            // read its page. Do not recreate retry metadata for an already-purged
-            // identity job.
-            const currentJob = await job.ref.get();
-            if (!currentJob.exists) return;
-            await currentJob.ref.update({
-              attempts: FieldValue.increment(1),
-              notBefore: Timestamp.fromMillis(Date.now() + 300_000),
-            });
-          }
-        }),
-      );
-    }
+    await Promise.all([
+      runIdentitySyncJobs(getFirestore(), new Date()),
+      getDb().then((db) => reconcileOrganizationProjections(db)),
+    ]);
   },
 );

@@ -56,12 +56,17 @@ export async function runOrganizationDeletion(
     steps.deleteStorageObjects(organizationId),
   );
   let membersCleaned = 0;
-  for (const member of members) {
-    if (!member.authUid) continue;
-    await named(`member ${member.authUid}`, organizationId, () =>
-      steps.deleteMemberIdentity(member),
-    );
-    membersCleaned += 1;
+  const identities = members.filter((member) => member.authUid);
+  const concurrency = 3;
+  for (let index = 0; index < identities.length; index += concurrency) {
+    const chunk = identities.slice(index, index + concurrency);
+    const results = await Promise.allSettled(chunk.map((member) =>
+      named("member identity", organizationId, () => steps.deleteMemberIdentity(member)),
+    ));
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      membersCleaned++;
+    }
   }
   await named("sql", organizationId, () => steps.deleteSql(organizationId));
   return { membersCleaned };

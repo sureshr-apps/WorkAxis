@@ -11,10 +11,12 @@ import 'package:workaxis/core/widgets/app_page_header.dart';
 import 'package:workaxis/core/widgets/page_breadcrumb.dart';
 import 'package:workaxis/core/responsive/responsive_page_content.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
+import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/access/presentation/controllers/branch_context_controller.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/payroll/domain/services/payslip_audience.dart';
-import 'package:workaxis/features/payroll/data/payroll_export_service.dart';
+import 'package:workaxis/features/payroll/data/payroll_export_service.dart'
+    deferred as payroll_exports;
 import 'package:workaxis/features/payroll/domain/models/monthly_payroll.dart';
 import 'package:workaxis/features/payroll/presentation/controllers/payslips_controller.dart';
 import 'package:workaxis/features/payroll/domain/repositories/payroll_repository.dart';
@@ -22,6 +24,7 @@ import 'package:workaxis/features/payroll/presentation/widgets/branch_payroll_su
 import 'package:workaxis/features/payroll/presentation/widgets/payroll_overview_card.dart';
 import 'package:workaxis/features/payroll/presentation/widgets/payroll_record_card.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
+import 'package:workaxis/features/employees/presentation/screens/widgets/staff_picker.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
 
 class PayslipsScreen extends StatefulWidget {
@@ -34,13 +37,12 @@ class PayslipsScreen extends StatefulWidget {
 enum _PayslipTab { mine, employee, summary }
 
 class _PayslipsScreenState extends State<PayslipsScreen> {
-  final _exports = const PayrollExportService();
   late DateTime _month;
   _PayslipTab _tab = _PayslipTab.mine;
   String? _selectedEmployeeId;
-  List<OrganizationMember> _members = const [];
-  bool _loadingMembers = false;
-  String? _membersError;
+  OrganizationMember? _selectedEmployee;
+  String? _lastBranchId;
+  bool _initializedBranch = false;
 
   String get _monthKey => DateFormat('yyyy-MM').format(_month);
 
@@ -49,6 +51,27 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     super.initState();
     _month = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final branchId = context
+        .watch<BranchContextController>()
+        .activeBranch
+        ?.branchId;
+    if (!_initializedBranch) {
+      _initializedBranch = true;
+      _lastBranchId = branchId;
+      return;
+    }
+    if (branchId == _lastBranchId) return;
+    _lastBranchId = branchId;
+    _selectedEmployee = null;
+    _selectedEmployeeId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   Future<void> _load() async {
@@ -79,54 +102,34 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     );
   }
 
-  Future<void> _loadMembers() async {
-    final access = context.read<AccessController>().accessContext;
-    if (access == null) return;
-    setState(() {
-      _loadingMembers = true;
-      _membersError = null;
-    });
-    try {
-      final activeBranchId = context
-          .read<BranchContextController>()
-          .activeBranch
-          ?.branchId;
-      final members = await context
-          .read<OrganizationMembersRepository>()
-          .getMembers(
-            access: access,
-            activeBranchId: access.user.role == UserRole.branchManager
-                ? activeBranchId
-                : null,
-            maxItems: 500,
-          );
-      if (!mounted) return;
-      setState(() {
-        _members = members;
-        _loadingMembers = false;
-        if (_selectedEmployeeId != null &&
-            !_payableMembers.any(
-              (member) => member.id == _selectedEmployeeId,
-            )) {
-          _selectedEmployeeId = null;
-        }
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loadingMembers = false;
-        _membersError = 'Employee list could not be loaded. Try again.';
-      });
+  Future<void> _chooseEmployee(
+    UserAccessContext access,
+    String? activeBranchId,
+  ) async {
+    final selected = await showStaffPicker(
+      context,
+      repository: context.read<OrganizationMembersRepository>(),
+      access: access,
+      includeManagers: _includesManagers,
+      branchId: access.user.role == UserRole.branchManager
+          ? activeBranchId
+          : null,
+      activeOnly: false,
+    );
+    if (!mounted || selected == null || _tab != _PayslipTab.employee) return;
+    final branch = context
+        .read<BranchContextController>()
+        .activeBranch
+        ?.branchId;
+    if (access.user.role == UserRole.branchManager &&
+        branch != activeBranchId) {
+      return;
     }
-  }
-
-  /// Members whose payslips the signed-in manager may open.
-  List<OrganizationMember> get _payableMembers {
-    final viewer = context.read<AccessController>().accessContext?.user.role;
-    if (viewer == null) return const [];
-    return _members
-        .where((member) => PayslipAudience.canView(viewer, member.role))
-        .toList(growable: false);
+    setState(() {
+      _selectedEmployee = selected;
+      _selectedEmployeeId = selected.id;
+    });
+    await _load();
   }
 
   bool get _includesManagers {
@@ -138,13 +141,10 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     setState(() {
       _tab = tab;
       _selectedEmployeeId = null;
+      _selectedEmployee = null;
     });
     context.read<PayslipsController>().reset();
-    if (tab == _PayslipTab.employee) {
-      await _loadMembers();
-    } else {
-      await _load();
-    }
+    if (tab != _PayslipTab.employee) await _load();
   }
 
   void _moveMonth(int months) {
@@ -286,45 +286,15 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                           ],
                         ),
                         const SizedBox(height: AppSpacing.sm),
-                        if (_loadingMembers)
-                          const LinearProgressIndicator()
-                        else if (_membersError != null)
-                          _MessagePanel(
-                            message: _membersError!,
-                            icon: Icons.error_outline,
-                            color: AppColors.statusUrgent,
-                            onRetry: _loadMembers,
-                          )
-                        else
-                          DropdownButtonFormField<String>(
-                            initialValue: _selectedEmployeeId,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              hintText: _includesManagers
-                                  ? 'Select employee or manager'
-                                  : 'Select employee',
-                              prefixIcon: const Icon(Icons.badge_outlined),
-                              border: OutlineInputBorder(),
-                              filled: true,
-                              fillColor: AppColors.surface,
-                            ),
-                            items: [
-                              for (final member in _payableMembers)
-                                DropdownMenuItem(
-                                  value: member.id,
-                                  child: Text(
-                                    member.role == UserRole.branchManager
-                                        ? '${member.fullName} · Branch Manager'
-                                        : member.fullName,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (memberId) {
-                              setState(() => _selectedEmployeeId = memberId);
-                              _load();
-                            },
-                          ),
+                        StaffPickerField(
+                          label: _includesManagers
+                              ? 'Employee or Branch Manager'
+                              : 'Employee',
+                          value: _selectedEmployee?.fullName,
+                          onTap: access == null
+                              ? null
+                              : () => _chooseEmployee(access, _lastBranchId),
+                        ),
                       ],
                     ),
                   ),
@@ -338,7 +308,7 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                     onRetry: _load,
                   ),
                 ],
-                if (controller.isLoading || _loadingMembers) ...[
+                if (controller.isLoading) ...[
                   const SizedBox(height: AppSpacing.xl),
                   const Center(child: CircularProgressIndicator()),
                 ] else if (_tab == _PayslipTab.employee &&
@@ -532,7 +502,8 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     if (_isExporting) return;
     _isExporting = true;
     try {
-      await _exports.exportMonthlyXlsx(payroll);
+      await payroll_exports.loadLibrary();
+      await payroll_exports.PayrollExportService().exportMonthlyXlsx(payroll);
       if (mounted) _toast('Monthly XLSX exported.');
     } catch (_) {
       if (mounted) _toast('The XLSX export could not be saved.');
@@ -545,7 +516,8 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     if (_isExporting) return;
     _isExporting = true;
     try {
-      await _exports.exportSummaryXlsx(payroll);
+      await payroll_exports.loadLibrary();
+      await payroll_exports.PayrollExportService().exportSummaryXlsx(payroll);
       if (mounted) _toast('Payroll summary exported.');
     } catch (_) {
       if (mounted) _toast('The payroll summary export could not be saved.');
@@ -563,7 +535,8 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     if (_isExporting) return;
     _isExporting = true;
     try {
-      await _exports.exportIndividualPdf(
+      await payroll_exports.loadLibrary();
+      await payroll_exports.PayrollExportService().exportIndividualPdf(
         record: record,
         month: month,
         payBasis: basis,

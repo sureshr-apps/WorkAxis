@@ -344,6 +344,24 @@ describe("tracking heartbeats and gaps", () => {
     assert.equal((await firestore.doc("attendance_session_state/emp").get()).get("gapFlagged"), false);
   });
 
+  it("continues scanning when a full page of quiet sessions has tracking disabled", async () => {
+    await seed({ stateOver: watched(40) });
+    const batch = firestore.batch();
+    batch.set(firestore.doc("organization_settings/disabled"), { trackLocationDuringShift: false });
+    for (let i = 0; i < 200; i++) {
+      batch.set(firestore.doc(`attendance_session_state/disabled-${i}`), {
+        organizationId: "disabled",
+        activeEntryId: `entry-${i}`,
+        trackingExpected: true,
+        gapFlagged: false,
+        lastTrackedAt: Timestamp.fromDate(minutesAgo(60)),
+      });
+    }
+    await batch.commit();
+    assert.equal((await sweepAttendanceSessions(firestore, new Date())).openedGapAlerts, 1);
+    assert.equal((await alerts()).length, 1);
+  });
+
   it("a heartbeat after a real gap closes the open gap alert at where tracking resumed", async () => {
     await seed({ stateOver: watched(40) });
     await sweepAttendanceSessions(firestore, new Date());

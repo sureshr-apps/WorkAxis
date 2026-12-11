@@ -148,3 +148,19 @@ it("tolerates auth/user-not-found but rethrows other auth errors", async () => {
   );
   assert.ok(!bad.log.includes("sql"));
 });
+
+it("bounds concurrent member cleanup and waits for it all before removing SQL", async () => {
+  const fixture = fakeSteps({ members: Array.from({ length: 7 }, (_, index) => member(`u${index}`)) });
+  let active = 0;
+  let peak = 0;
+  let removed = 0;
+  fixture.steps.deleteMemberIdentity = async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    active--;
+    removed++;
+  };
+  fixture.steps.deleteSql = async () => assert.deepEqual([active, removed], [0, 7]);
+  assert.equal((await runOrganizationDeletion("o1", fixture.steps)).membersCleaned, 7);
+  assert.equal(peak, 3);
+});

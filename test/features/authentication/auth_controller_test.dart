@@ -1,11 +1,43 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workaxis/features/authentication/data/mock_auth_repository.dart';
+import 'package:workaxis/features/authentication/domain/models/app_user.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/authentication/presentation/controllers/auth_controller.dart';
 
 import '../../helpers/session_fakes.dart';
 
+class _FailedRestoreRepository extends FakeAuthRepository {
+  _FailedRestoreRepository(super.user);
+
+  @override
+  Future<AppUser?> getCurrentUser() async => throw StateError('offline');
+}
+
 void main() {
+  test('the auth stream recovers a transient restore failure', () async {
+    final repository = _FailedRestoreRepository(testUser(UserRole.employee));
+    final controller = AuthController(authRepository: repository);
+    addTearDown(controller.dispose);
+    await controller.init();
+    expect(controller.errorMessage, isNotNull);
+
+    repository.states.add(repository.user);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.currentUser, repository.user);
+    expect(controller.errorMessage, isNull);
+  });
+
+  test('explicit sign-out cancels recovery from a failed restore', () async {
+    final repository = _FailedRestoreRepository(testUser(UserRole.employee));
+    final controller = AuthController(authRepository: repository);
+    addTearDown(controller.dispose);
+    await controller.init();
+    await controller.signOut();
+    repository.states.add(repository.user);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.isAuthenticated, isFalse);
+  });
+
   group('AuthController.changePassword (mock repository)', () {
     late MockAuthenticationRepository repository;
     late AuthController controller;

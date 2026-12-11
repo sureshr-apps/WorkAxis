@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +15,7 @@ import 'package:workaxis/features/employee_home/domain/models/device_location.da
 import 'package:workaxis/features/employee_home/domain/models/location_peek.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_attendance_state.dart';
 import 'package:workaxis/features/employee_home/domain/models/employee_home_summary.dart';
+import 'package:workaxis/features/employee_home/domain/models/employee_attendance_policy.dart';
 import 'package:workaxis/features/employee_home/domain/services/attendance_location_provider.dart';
 import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 
@@ -24,6 +27,7 @@ class _FakeCallables implements CallableFunctions {
   Object? failWith;
   String? failOnName;
   VoidCallback? onCall;
+  Map<String, dynamic> punchReceipt = const {};
   Map<String, dynamic> attendancePolicy = {
     'requireAttendanceSelfie': true,
     'requireGeolocation': true,
@@ -40,7 +44,10 @@ class _FakeCallables implements CallableFunctions {
     if (failWith != null && (failOnName == null || failOnName == name)) {
       throw failWith!;
     }
-    if (name == 'recordAttendancePunch') onCall?.call();
+    if (name == 'recordAttendancePunch') {
+      onCall?.call();
+      return punchReceipt;
+    }
     if (name == 'getAttendanceSelfiePolicy') {
       return Map<String, dynamic>.of(attendancePolicy);
     }
@@ -49,6 +56,24 @@ class _FakeCallables implements CallableFunctions {
 }
 
 typedef VoidCallback = void Function();
+
+class _DelayedHomeRepository extends MockEmployeeHomeRepository {
+  final refresh = Completer<EmployeeHomeSummary>();
+  bool allowInitialLoad = true;
+
+  @override
+  Future<EmployeeHomeSummary> getEmployeeHomeSummary({
+    required UserAccessContext access,
+    bool requestLocationPermission = false,
+  }) {
+    if (!allowInitialLoad) return refresh.future;
+    allowInitialLoad = false;
+    return super.getEmployeeHomeSummary(
+      access: access,
+      requestLocationPermission: requestLocationPermission,
+    );
+  }
+}
 
 class _FixedLocation implements AttendanceLocationProvider {
   _FixedLocation({this.readiness = LocationReadiness.ready});
@@ -78,6 +103,13 @@ class _FixedLocation implements AttendanceLocationProvider {
       readiness == LocationReadiness.ready ? _fix : null,
     );
   }
+}
+
+class _BlockedLocation extends _FixedLocation {
+  final passiveResult = Completer<LocationPeek>();
+
+  @override
+  Future<LocationPeek> peekLocation() => passiveResult.future;
 }
 
 Future<void> _entry(
@@ -120,6 +152,34 @@ void main() {
   });
 
   group('FirestoreEmployeeHomeRepository.getEmployeeHomeSummary', () {
+    test(
+      'publishes the attendance controls before the optional location fix',
+      () async {
+        final location = _BlockedLocation();
+        final repository = FirestoreEmployeeHomeRepository(
+          firestore: db,
+          functions: callables,
+          locationProvider: location,
+          now: fixedNow,
+        );
+        final results = StreamIterator(
+          repository.loadHomeSummaries(
+            access: access,
+            requestLocationPermission: false,
+          ),
+        );
+        addTearDown(results.cancel);
+        expect(await results.moveNext(), isTrue);
+        expect(results.current.currentStatus, AttendanceStatus.notCheckedIn);
+        expect(location.passiveResult.isCompleted, isFalse);
+        location.passiveResult.complete(
+          const LocationPeek(LocationReadiness.ready, _FixedLocation._fix),
+        );
+        expect(await results.moveNext(), isTrue);
+        expect(results.current.currentStatus, AttendanceStatus.notCheckedIn);
+        expect(await results.moveNext(), isFalse);
+      },
+    );
     test(
       'no entry today means not checked in, with the caller\'s identity',
       () async {
@@ -432,6 +492,60 @@ void main() {
 
   group('FirestoreEmployeeHomeRepository.recordAttendanceAction', () {
     test(
+      'uses the committed receipt even when a full refresh would fail',
+      () async {
+        callables.punchReceipt = {
+          'entryId': 'committed',
+          'entry': {
+            'employeeId': access.user.id,
+            'organizationId': 'org-acme',
+            'branchId': 'br-01',
+            'workDateString': '2026-11-07',
+            'checkInAt': '2026-11-07T03:00:00Z',
+            'status': 'present',
+            'open': true,
+          },
+        };
+        callables.onCall = () {
+          callables.failOnName = 'getAttendanceSelfiePolicy';
+          callables.failWith = const NetworkException();
+        };
+        final summary = await repo.recordAttendanceAction(
+          access: access,
+          action: AttendanceAction.checkIn,
+        );
+        expect(summary.attendanceEntry?.id, 'committed');
+        expect(summary.currentStatus, AttendanceStatus.checkedIn);
+        expect(
+          callables.calls.where((r) => r.name == 'getAttendanceSelfiePolicy'),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('a lost response uses the same punch request ID on retry', () async {
+      callables.failOnName = 'recordAttendancePunch';
+      callables.failWith = const RequestTimeoutException();
+      Future<EmployeeHomeSummary> punch() => repo.recordAttendanceAction(
+        access: access,
+        action: AttendanceAction.checkIn,
+        policy: EmployeeAttendancePolicy.defaults,
+      );
+      await expectLater(punch(), throwsA(isA<RequestTimeoutException>()));
+      callables.failWith = null;
+      await punch();
+      final requests = callables.calls
+          .where((r) => r.name == 'recordAttendancePunch')
+          .toList();
+      expect(requests, hasLength(2));
+      expect(requests.first.payload['requestId'], isA<String>());
+      expect(
+        requests.first.payload['requestId'],
+        requests.last.payload['requestId'],
+      );
+    });
+
+    test(
       'records through the callable with kind, branch and GPS fix only',
       () async {
         await repo.recordAttendanceAction(
@@ -449,6 +563,7 @@ void main() {
           'latitude': 12.9716,
           'longitude': 77.5946,
           'accuracyMeters': 8.0,
+          'requestId': isA<String>(),
         });
         expect(call.payload.containsKey('timestamp'), isFalse);
         expect(call.payload.containsKey('employeeId'), isFalse);
@@ -574,7 +689,11 @@ void main() {
       final punch = callables.calls.singleWhere(
         (call) => call.name == 'recordAttendancePunch',
       );
-      expect(punch.payload, {'kind': 'checkIn', 'branchId': 'br-01'});
+      expect(punch.payload, {
+        'kind': 'checkIn',
+        'branchId': 'br-01',
+        'requestId': isA<String>(),
+      });
     });
 
     test('an employee without a single active branch cannot punch', () async {
@@ -652,4 +771,29 @@ void main() {
       expect(controller.actionErrorMessage, isNull);
     });
   });
+
+  test(
+    'a refresh started before a punch cannot restore pre-punch attendance',
+    () async {
+      final repository = _DelayedHomeRepository();
+      final controller = EmployeeHomeController(
+        repository: repository,
+        now: fixedNow,
+      );
+      addTearDown(controller.dispose);
+      final old = await repository.setSimulatedStatus(
+        AttendanceStatus.notCheckedIn,
+      );
+      await controller.loadHomeSummary(access: access);
+      final refresh = controller.loadHomeSummary(access: access);
+      expect(
+        await controller.recordAttendanceAction(AttendanceAction.checkIn),
+        isTrue,
+      );
+      repository.refresh.complete(old);
+      await refresh;
+      expect(controller.status, EmployeeHomeStatus.loaded);
+      expect(controller.summary?.currentStatus, AttendanceStatus.checkedIn);
+    },
+  );
 }

@@ -13,6 +13,7 @@ import 'package:workaxis/features/plans/data/sql_connect_license_plans_repositor
 import 'package:workaxis/features/plans/domain/repositories/license_plans_repository.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:workaxis/app/config/backend_config.dart';
+import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/storage/attachment_storage.dart';
 import 'package:workaxis/core/storage/attachment_uploader.dart';
 import 'package:workaxis/core/storage/firebase_attachment_storage.dart';
@@ -136,6 +137,7 @@ class BackendRepositories {
     required this.attachmentStorage,
     required this.locationTracking,
     required this.pushNotifications,
+    this.sessionResources = const [],
   });
 
   final AuthenticationRepository authRepository;
@@ -163,6 +165,7 @@ class BackendRepositories {
   final EmployeeWorkforceRepository employeeWorkforceRepository;
   final SettingsRepository settingsRepository;
   final AttachmentStorage attachmentStorage;
+  final List<SessionScoped> sessionResources;
 
   /// Platform services for shift location tracking (a no-op in demo mode).
   final LocationTrackingServices locationTracking;
@@ -215,6 +218,15 @@ class BackendFactory {
         now: now,
         attachments: attachments,
       );
+      final employeeRepository = FirestoreEmployeeHomeRepository(
+        firestore: firestore,
+        functions: callables,
+        selfieStorage: attachmentStorage,
+        locationProvider: resolvedLocationProvider,
+        workforceRepository: workforceRepository,
+        returnsRepository: returnsRepository,
+        now: now,
+      );
       final platformOrganizationsRepository =
           SqlConnectPlatformOrganizationsRepository(
             dataSource: SqlConnectPlatformOrganizationsRemoteDataSource(
@@ -258,15 +270,7 @@ class BackendFactory {
             now: now,
           ),
         ),
-        employeeRepository: FirestoreEmployeeHomeRepository(
-          firestore: firestore,
-          functions: callables,
-          selfieStorage: attachmentStorage,
-          locationProvider: resolvedLocationProvider,
-          workforceRepository: workforceRepository,
-          returnsRepository: returnsRepository,
-          now: now,
-        ),
+        employeeRepository: employeeRepository,
         branchManagementRepository: SqlConnectBranchManagementRepository(
           branches: SqlConnectBranchesRemoteDataSource(gateway: data),
           members: membersSource,
@@ -277,6 +281,7 @@ class BackendFactory {
           accounts: accounts,
           firestore: firestore,
           attachments: attachments,
+          directoryProfilesGateway: data,
         ),
         assetsRepository: SqlConnectAssetsRepository(gateway: data),
         attendanceRepository: FirestoreAttendanceRepository(
@@ -306,6 +311,7 @@ class BackendFactory {
         employeeWorkforceRepository: workforceRepository,
         settingsRepository: FirestoreSettingsRepository(firestore: firestore),
         attachmentStorage: attachmentStorage,
+        sessionResources: [attachments, attachmentStorage, employeeRepository],
         locationTracking: LocationTrackingServices(
           source: const GeolocatorLocationSource(),
           notifier: LocalShiftNotifier(host: localNotifications),

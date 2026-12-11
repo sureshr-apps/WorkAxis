@@ -166,6 +166,8 @@ class FirebaseAuthRepository implements AuthenticationRepository {
     }
   }
 
+  AppUser? _restoredForFirstEvent;
+
   /// Returns the signed-in user, `null` when nobody is signed in or the
   /// session is denied. Transient backend failures are thrown (mapped)
   /// instead of being reported as "signed out".
@@ -173,13 +175,20 @@ class FirebaseAuthRepository implements AuthenticationRepository {
   Future<AppUser?> getCurrentUser() async {
     final user = _auth.currentUser;
     if (user == null) return null;
-    return _resolveSessionUser(user);
+    final restored = await _resolveSessionUser(user);
+    _restoredForFirstEvent = restored;
+    return restored;
   }
 
   @override
   Stream<AppUser?> authStateChanges() {
+    var firstEvent = true;
     return _auth.authStateChanges().asyncMap((firebaseUser) {
+      final restored = firstEvent ? _restoredForFirstEvent : null;
+      firstEvent = false;
+      _restoredForFirstEvent = null;
       if (firebaseUser == null) return null;
+      if (restored?.id == firebaseUser.uid) return restored;
       return _resolveSessionUser(firebaseUser);
     });
   }

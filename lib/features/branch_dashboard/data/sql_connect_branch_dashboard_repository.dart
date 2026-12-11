@@ -58,7 +58,9 @@ class SqlConnectBranchDashboardRepository implements BranchDashboardRepository {
         _attendance.forBranch(organizationId: orgId, branchId: branch.id),
       ]);
       final counts = results[0] as BranchCounts;
-      final checkIns = results[1] as DailyCheckInCounts;
+      final checkIns = (results[1] as DailyCheckInCounts).forScheduledEmployees(
+        counts.scheduledEmployeeUids,
+      );
       final pending = counts.returns('pending');
 
       return BranchDashboardSummary(

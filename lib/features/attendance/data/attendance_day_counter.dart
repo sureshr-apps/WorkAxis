@@ -4,13 +4,33 @@ import 'package:workaxis/core/time/clock.dart';
 
 /// Number of check-ins recorded for one business day.
 class DailyCheckInCounts {
-  const DailyCheckInCounts({required this.checkedIn, required this.late});
+  const DailyCheckInCounts({required this.checkedIn, required this.late})
+    : _checkedInEmployees = null,
+      _lateEmployees = null;
+
+  DailyCheckInCounts._(Set<String> checkedIn, Set<String> late)
+    : checkedIn = checkedIn.length,
+      late = late.length,
+      _checkedInEmployees = checkedIn,
+      _lateEmployees = late;
 
   /// Every entry for the day (entries are created at check-in).
   final int checkedIn;
 
   /// Entries whose status is `late` (a subset of [checkedIn]).
   final int late;
+  final Set<String>? _checkedInEmployees;
+  final Set<String>? _lateEmployees;
+
+  DailyCheckInCounts forScheduledEmployees(Set<String>? employeeUids) {
+    final checkedIn = _checkedInEmployees;
+    final late = _lateEmployees;
+    if (employeeUids == null || checkedIn == null || late == null) return this;
+    return DailyCheckInCounts(
+      checkedIn: checkedIn.intersection(employeeUids).length,
+      late: late.intersection(employeeUids).length,
+    );
+  }
 }
 
 /// Aggregates today's session documents into unique employee counts.
@@ -54,14 +74,12 @@ class AttendanceDayCounter {
     final checkedInEmployees = <String>{};
     final lateEmployees = <String>{};
     for (final document in snapshot.docs) {
-      final employeeId = document.data()['employeeId'];
+      final data = document.data();
+      final employeeId = data['employeeId'];
       if (employeeId is! String || employeeId.isEmpty) continue;
       checkedInEmployees.add(employeeId);
-      if (document.data()['status'] == 'late') lateEmployees.add(employeeId);
+      if (data['status'] == 'late') lateEmployees.add(employeeId);
     }
-    return DailyCheckInCounts(
-      checkedIn: checkedInEmployees.length,
-      late: lateEmployees.length,
-    );
+    return DailyCheckInCounts._(checkedInEmployees, lateEmployees);
   }
 }

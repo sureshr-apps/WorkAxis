@@ -44,7 +44,9 @@ class SqlConnectOrganizationDashboardRepository
         _attendance.forOrganization(orgId),
       ]);
       final counts = results[0] as OrganizationCounts;
-      final checkIns = results[1] as DailyCheckInCounts;
+      final checkIns = (results[1] as DailyCheckInCounts).forScheduledEmployees(
+        counts.scheduledEmployeeUids,
+      );
 
       return OrganizationDashboardSummary(
         attendance: AttendanceSummary.fromCheckIns(

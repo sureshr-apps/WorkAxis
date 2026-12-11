@@ -1,12 +1,11 @@
 import { onCall } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
 import { resolveActor } from "../auth/actor";
-import { reprojectAfterLicenseChange } from "../accounts/licenseProjection";
 import { callableOptions } from "../config";
 import { runOperation } from "../data/dispatch";
 import { operations } from "../data/registry";
 import { getDb } from "../db";
-import { defaultNotifier } from "../notifications/push";
+import { queuedNotifier } from "../notifications/reminderOutbox";
 import { guarded } from "../errors";
 
 /**
@@ -27,7 +26,7 @@ export const dataOp = onCall(callableOptions, (request) =>
       {
         db,
         actor,
-        notifier: defaultNotifier(),
+        notifier: queuedNotifier(getFirestore(), actor.organizationId),
         requireEmployeeAssetAcknowledgement: async (organizationId) => {
           const snapshot = await getFirestore()
             .collection("organization_settings")
@@ -38,7 +37,6 @@ export const dataOp = onCall(callableOptions, (request) =>
       },
       request.data,
     );
-    await reprojectAfterLicenseChange(request.data);
     return { data };
   }),
 );
