@@ -23,6 +23,7 @@ import 'package:workaxis/features/attendance/presentation/controllers/attendance
 import 'package:workaxis/features/attendance/presentation/screens/widgets/attendance_date_selector.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/attendance_exceptions_section.dart';
 import 'package:workaxis/features/attendance/presentation/screens/widgets/attendance_records_sliver.dart';
+import 'package:workaxis/features/attendance/presentation/screens/widgets/my_attendance_summary_section.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/location_alerts/presentation/widgets/location_alerts_section.dart';
 
@@ -171,52 +172,55 @@ class _AttendanceOperationsScreenState
               : null,
         ),
         const SizedBox(height: AppSpacing.md),
+        if (isEmployee) const MyAttendanceSummarySection(),
         AttendanceDateSelector(
           selectedDate: controller.selectedDate,
           today: controller.today,
           yesterday: controller.yesterday,
           onSelected: (date) => _load(date: date),
         ),
-        const SizedBox(height: AppSpacing.md),
-        ResponsiveKpiSection(
-          cardHeight: 96,
-          cards: [
-            AppKpiCard(
-              title: 'On time',
-              value: loading ? '—' : '${controller.onTimeCount}',
-              accentColor: AppColors.statusActive,
-              icon: Icons.check_circle_outline,
-              iconColor: AppColors.statusActiveText,
-              iconBgColor: AppColors.statusActiveContainer,
-            ),
-            AppKpiCard(
-              title: 'Late arrivals',
-              value: loading ? '—' : '$late',
-              icon: Icons.schedule_outlined,
-              accentColor: late == 0 ? null : AppColors.statusPending,
-              iconColor: late == 0
-                  ? AppColors.secondary
-                  : AppColors.statusPendingText,
-              iconBgColor: late == 0
-                  ? AppColors.kpiNeutralBackground
-                  : AppColors.statusPendingContainer,
-              valueColor: late == 0 ? null : AppColors.statusPendingText,
-            ),
-            AppKpiCard(
-              title: 'Needs review',
-              value: loading ? '—' : '$exceptions',
-              icon: Icons.rule_outlined,
-              accentColor: exceptions == 0 ? null : AppColors.statusUrgent,
-              iconColor: exceptions == 0
-                  ? AppColors.secondary
-                  : AppColors.statusUrgentText,
-              iconBgColor: exceptions == 0
-                  ? AppColors.kpiNeutralBackground
-                  : AppColors.statusUrgentContainer,
-              valueColor: exceptions == 0 ? null : AppColors.statusUrgentText,
-            ),
-          ],
-        ),
+        if (!isEmployee) ...[
+          const SizedBox(height: AppSpacing.md),
+          ResponsiveKpiSection(
+            cardHeight: 96,
+            cards: [
+              AppKpiCard(
+                title: 'On time',
+                value: loading ? '—' : '${controller.onTimeCount}',
+                accentColor: AppColors.statusActive,
+                icon: Icons.check_circle_outline,
+                iconColor: AppColors.statusActiveText,
+                iconBgColor: AppColors.statusActiveContainer,
+              ),
+              AppKpiCard(
+                title: 'Late arrivals',
+                value: loading ? '—' : '$late',
+                icon: Icons.schedule_outlined,
+                accentColor: late == 0 ? null : AppColors.statusPending,
+                iconColor: late == 0
+                    ? AppColors.secondary
+                    : AppColors.statusPendingText,
+                iconBgColor: late == 0
+                    ? AppColors.kpiNeutralBackground
+                    : AppColors.statusPendingContainer,
+                valueColor: late == 0 ? null : AppColors.statusPendingText,
+              ),
+              AppKpiCard(
+                title: 'Needs review',
+                value: loading ? '—' : '$exceptions',
+                icon: Icons.rule_outlined,
+                accentColor: exceptions == 0 ? null : AppColors.statusUrgent,
+                iconColor: exceptions == 0
+                    ? AppColors.secondary
+                    : AppColors.statusUrgentText,
+                iconBgColor: exceptions == 0
+                    ? AppColors.kpiNeutralBackground
+                    : AppColors.statusUrgentContainer,
+                valueColor: exceptions == 0 ? null : AppColors.statusUrgentText,
+              ),
+            ],
+          ),
+        ],
         if (canReview && access != null && (!isManager || branchId != null))
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.lg),

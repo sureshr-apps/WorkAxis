@@ -8,6 +8,9 @@ typedef MonthlyAttendanceMetrics = ({
   int? late,
   int? absent,
   int? adherencePercentage,
+
+  /// Days this month with at least one session waiting for a manager's review.
+  int? needsReview,
 });
 
 /// Derives one employee's attendance metrics from effective schedules and
@@ -18,6 +21,7 @@ abstract final class MonthlyAttendanceSummaryCalculator {
     late: null,
     absent: null,
     adherencePercentage: null,
+    needsReview: null,
   );
 
   static MonthlyAttendanceMetrics calculate({
@@ -38,6 +42,7 @@ abstract final class MonthlyAttendanceSummaryCalculator {
     var presentDays = 0;
     var lateDays = 0;
     var absentDays = 0;
+    var needsReviewDays = 0;
 
     for (var day = 1; day <= today.day; day++) {
       final date = DateTime(today.year, today.month, day);
@@ -50,6 +55,7 @@ abstract final class MonthlyAttendanceSummaryCalculator {
 
       scheduledDays++;
       final dailyAttendance = summariesByDate[BusinessTime.keyOfDate(date)];
+      if ((dailyAttendance?.needsReviewCount ?? 0) > 0) needsReviewDays++;
       switch (dailyAttendance?.status) {
         case AttendanceStatus.present:
           presentDays++;
@@ -76,6 +82,7 @@ abstract final class MonthlyAttendanceSummaryCalculator {
       adherencePercentage: scheduledDays == 0
           ? null
           : (presentDays * 100 / scheduledDays).round(),
+      needsReview: needsReviewDays,
     );
   }
 

@@ -13,7 +13,6 @@ import 'package:workaxis/features/employee_home/presentation/controllers/employe
 import 'package:workaxis/features/employee_home/presentation/screens/employee_home_screen.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/active_geofence_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/attendance_summary_card.dart';
-import 'package:workaxis/features/employee_home/presentation/screens/widgets/employee_returns_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/hero_attendance_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/today_assignment_card.dart';
 
@@ -205,25 +204,16 @@ void main() {
         expect(find.text('BAY-SORT-04'), findsOneWidget);
         expect(find.text('Rajesh Kumar'), findsOneWidget);
 
-        // 6. Verify Attendance Summary Card
-        expect(find.byType(AttendanceSummaryCard), findsOneWidget);
-        expect(find.text('Attendance Summary'), findsOneWidget);
-        expect(find.text('98%'), findsOneWidget);
-        expect(find.textContaining('Target'), findsNothing);
-        expect(find.textContaining('October 2024'), findsNothing);
-        expect(find.text('View attendance history'), findsOneWidget);
+        // 6. The monthly Attendance Summary now lives on the Attendance page.
+        expect(find.byType(AttendanceSummaryCard), findsNothing);
+        expect(find.text('Attendance Summary'), findsNothing);
+        expect(find.text('View attendance history'), findsNothing);
 
-        // 7. Verify My Returns Card
-        expect(find.byType(EmployeeReturnsCard), findsOneWidget);
-        expect(find.text('My Returns'), findsOneWidget);
-        expect(find.text('Pending (1)'), findsOneWidget);
-        expect(find.text('Approved (4)'), findsOneWidget);
-        expect(
-          find.text('Safety Helmet & High-Vis Vest Replacement'),
-          findsOneWidget,
-        );
-        expect(find.text('Submit return'), findsOneWidget);
-        expect(find.text('View returns'), findsOneWidget);
+        // 7. Returns are reached from the Returns page, not from Home.
+        expect(find.text('My Returns'), findsNothing);
+        expect(find.text('Pending (1)'), findsNothing);
+        expect(find.text('Submit return'), findsNothing);
+        expect(find.text('View returns'), findsNothing);
 
         // 8. Fabricated safety notices are gone.
         expect(find.text('Forklift Zone Active'), findsNothing);

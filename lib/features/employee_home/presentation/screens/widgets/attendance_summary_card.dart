@@ -12,11 +12,14 @@ class AttendanceSummaryCard extends StatelessWidget {
   const AttendanceSummaryCard({
     super.key,
     required this.summary,
-    required this.onViewHistory,
+    this.onViewHistory,
   });
 
   final EmployeeHomeSummary summary;
-  final VoidCallback onViewHistory;
+
+  /// Shows a history shortcut when set; omitted where the card already sits on
+  /// the attendance page.
+  final VoidCallback? onViewHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -97,18 +100,30 @@ class AttendanceSummaryCard extends StatelessWidget {
                   color: AppColors.onSurfaceVariant,
                 ),
               ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MetricTile(
+                  count: summary.monthlyDaysNeedsReview,
+                  label: 'Needs review',
+                  color: (summary.monthlyDaysNeedsReview ?? 0) > 0
+                      ? AppColors.statusUrgentText
+                      : AppColors.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: AppButton.outlined(
-              text: 'View attendance history',
-              iconData: Icons.arrow_forward,
-              isFullWidth: false,
-              onPressed: onViewHistory,
+          if (onViewHistory != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AppButton.outlined(
+                text: 'View attendance history',
+                iconData: Icons.arrow_forward,
+                isFullWidth: false,
+                onPressed: onViewHistory,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

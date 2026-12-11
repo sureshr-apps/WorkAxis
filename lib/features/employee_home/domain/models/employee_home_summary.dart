@@ -61,6 +61,7 @@ class EmployeeHomeSummary {
   final int? monthlyDaysLate;
   final int? monthlyDaysAbsent;
   final int? monthlyAdherencePercentage;
+  final int? monthlyDaysNeedsReview;
   final int? pendingReturnsCount;
   final int? approvedReturnsCount;
   final String? recentReturnTitle;
@@ -119,6 +120,7 @@ class EmployeeHomeSummary {
     this.monthlyDaysLate,
     this.monthlyDaysAbsent,
     this.monthlyAdherencePercentage,
+    this.monthlyDaysNeedsReview,
     this.pendingReturnsCount,
     this.approvedReturnsCount,
     this.recentReturnTitle,
@@ -222,6 +224,7 @@ class EmployeeHomeSummary {
       monthlyDaysLate: monthlyDaysLate,
       monthlyDaysAbsent: monthlyDaysAbsent,
       monthlyAdherencePercentage: monthlyAdherencePercentage,
+      monthlyDaysNeedsReview: monthlyDaysNeedsReview,
       pendingReturnsCount: pendingReturnsCount ?? this.pendingReturnsCount,
       approvedReturnsCount: approvedReturnsCount ?? this.approvedReturnsCount,
       recentReturnTitle: recentReturnTitle ?? this.recentReturnTitle,

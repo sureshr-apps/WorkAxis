@@ -602,6 +602,7 @@ class FirestoreEmployeeHomeRepository
       monthlyDaysLate: monthlyMetrics.late,
       monthlyDaysAbsent: monthlyMetrics.absent,
       monthlyAdherencePercentage: monthlyMetrics.adherencePercentage,
+      monthlyDaysNeedsReview: monthlyMetrics.needsReview,
       latitude: branch?.latitude,
       longitude: branch?.longitude,
       geofenceRadiusMeters: branch == null

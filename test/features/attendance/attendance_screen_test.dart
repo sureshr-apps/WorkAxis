@@ -24,6 +24,8 @@ import 'package:workaxis/features/attendance/presentation/screens/widgets/attend
 import 'package:workaxis/features/authentication/domain/models/account_status.dart';
 import 'package:workaxis/features/authentication/domain/models/app_user.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
+import 'package:workaxis/features/employee_home/data/mock_employee_home_repository.dart';
+import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 import 'package:workaxis/features/employees/data/mock_organization_members_repository.dart';
 import 'package:workaxis/features/employees/domain/models/organization_member.dart';
 import 'package:workaxis/features/employees/domain/repositories/organization_members_repository.dart';
@@ -128,6 +130,10 @@ void main() {
 
     final router = buildAttendanceRouter(role);
     addTearDown(router.dispose);
+    final employeeHomeController = EmployeeHomeController(
+      repository: MockEmployeeHomeRepository(delay: Duration.zero),
+    );
+    addTearDown(employeeHomeController.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
@@ -140,6 +146,9 @@ void main() {
           ),
           ChangeNotifierProvider<AttendanceController>.value(
             value: attendanceController,
+          ),
+          ChangeNotifierProvider<EmployeeHomeController>.value(
+            value: employeeHomeController,
           ),
           Provider<OrganizationMembersRepository>.value(
             value: membersRepository,
@@ -239,6 +248,29 @@ void main() {
       expect(find.text('My Attendance'), findsOneWidget);
       expect(find.text('Group Check-In'), findsNothing);
       expect(find.text('Verify'), findsNothing);
+    });
+
+    testWidgets('employee view shows the monthly attendance summary', (
+      tester,
+    ) async {
+      await pumpAttendanceScreen(tester, role: UserRole.employee);
+
+      expect(find.text('Attendance Summary'), findsOneWidget);
+      expect(find.text('Monthly Performance Index'), findsOneWidget);
+      expect(find.text('Needs review'), findsOneWidget);
+      // The day KPI cards are replaced by the monthly summary.
+      expect(find.text('On time'), findsNothing);
+      expect(find.text('Late arrivals'), findsNothing);
+      // Already on the attendance page, so no shortcut back to it.
+      expect(find.text('View attendance history'), findsNothing);
+    });
+
+    testWidgets('managers do not get the personal attendance summary', (
+      tester,
+    ) async {
+      await pumpAttendanceScreen(tester, role: UserRole.orgAdmin);
+
+      expect(find.text('Attendance Summary'), findsNothing);
     });
 
     testWidgets('surfaces a failed review instead of ignoring it', (

@@ -12,6 +12,8 @@ import 'package:workaxis/features/attendance/data/mock_attendance_repository.dar
 import 'package:workaxis/features/attendance/domain/repositories/attendance_exceptions_repository.dart';
 import 'package:workaxis/features/attendance/presentation/attendance_time_format.dart';
 import 'package:workaxis/features/attendance/presentation/controllers/attendance_controller.dart';
+import 'package:workaxis/features/employee_home/data/mock_employee_home_repository.dart';
+import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 import 'package:workaxis/features/authentication/domain/models/app_user.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/employees/data/mock_organization_members_repository.dart';
@@ -524,6 +526,11 @@ void main() {
             ),
             ChangeNotifierProvider<AttendanceController>.value(
               value: attendanceController,
+            ),
+            ChangeNotifierProvider<EmployeeHomeController>(
+              create: (_) => EmployeeHomeController(
+                repository: MockEmployeeHomeRepository(delay: Duration.zero),
+              ),
             ),
             Provider<OrganizationMembersRepository>.value(
               value: MockOrganizationMembersRepository(),

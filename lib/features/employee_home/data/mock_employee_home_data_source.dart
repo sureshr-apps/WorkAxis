@@ -102,6 +102,7 @@ class MockEmployeeHomeDataSource {
       monthlyDaysLate: 1,
       monthlyDaysAbsent: 0,
       monthlyAdherencePercentage: 98,
+      monthlyDaysNeedsReview: 0,
       pendingReturnsCount: 1,
       approvedReturnsCount: 4,
       recentReturnTitle: 'Safety Helmet & High-Vis Vest Replacement',

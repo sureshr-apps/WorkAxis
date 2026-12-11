@@ -44,6 +44,14 @@ class EmployeeHomeController extends ChangeNotifier
   bool _actionHitSessionLimit = false;
   AttendanceAction? _processingAction;
   UserAccessContext? _access;
+  String? _loadedFor;
+  DateTime? _loadedAt;
+
+  /// How long a loaded summary is reused as is when Home is opened again.
+  static const Duration freshFor = Duration(seconds: 30);
+
+  String _loadKey(UserAccessContext access) =>
+      '${access.user.id}|${access.activeBranch?.branchId ?? ''}';
 
   EmployeeHomeController({
     required this.repository,
@@ -120,6 +128,23 @@ class EmployeeHomeController extends ChangeNotifier
     silent: false,
   );
 
+  /// Opens Home without flashing a spinner on a return visit. What is already
+  /// loaded for this user and branch stays on screen: a recent load is reused
+  /// as is, an older one is refreshed in the background. Anything else (first
+  /// visit, another user or branch) loads normally.
+  Future<void> openHome({required UserAccessContext access}) {
+    final loadedAt = _loadedAt;
+    final reusable =
+        _summary != null &&
+        loadedAt != null &&
+        _loadedFor == _loadKey(access) &&
+        _status == EmployeeHomeStatus.loaded;
+    if (!reusable) return loadHomeSummary(access: access);
+    _access = access;
+    if (_now().difference(loadedAt) < freshFor) return Future.value();
+    return _loadSummary(access: access, silent: true);
+  }
+
   Future<void> _loadSummary({
     required UserAccessContext access,
     bool requestLocationPermission = false,
@@ -156,6 +181,8 @@ class EmployeeHomeController extends ChangeNotifier
         _status = EmployeeHomeStatus.loaded;
         notifyListeners();
       }
+      _loadedFor = _loadKey(access);
+      _loadedAt = _now();
       return;
     } catch (e, st) {
       if (!_requests.isCurrent(token) || silent) return;
@@ -338,6 +365,8 @@ class EmployeeHomeController extends ChangeNotifier
     _policyRequests.invalidate();
     _status = EmployeeHomeStatus.initial;
     _summary = null;
+    _loadedFor = null;
+    _loadedAt = null;
     _syncTicker();
     sessionObserver?.onSummaryChanged(null);
     _errorMessage = null;

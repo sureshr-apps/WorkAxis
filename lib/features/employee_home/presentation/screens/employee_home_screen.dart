@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:workaxis/app/routing/app_routes.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/constants/app_breakpoints.dart';
@@ -21,10 +19,8 @@ import 'package:workaxis/features/employee_home/domain/models/employee_home_summ
 import 'package:workaxis/features/employee_home/presentation/controllers/checkout_corrections_controller.dart';
 import 'package:workaxis/features/employee_home/presentation/controllers/employee_home_controller.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/active_geofence_card.dart';
-import 'package:workaxis/features/employee_home/presentation/screens/widgets/attendance_summary_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_correction_dialog.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/checkout_corrections_card.dart';
-import 'package:workaxis/features/employee_home/presentation/screens/widgets/employee_returns_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/live_hero_attendance_card.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/home_header_badges.dart';
 import 'package:workaxis/features/employee_home/presentation/screens/widgets/shift_simulator_bar.dart';
@@ -52,8 +48,10 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Always load on entry: a previous user's data must never be shown.
-      if (mounted) _load();
+      // A return visit keeps showing what was loaded for this same user and
+      // branch; the controller clears everything on sign-out, so another
+      // user's data is never shown.
+      if (mounted) _load(onEntry: true);
     });
   }
 
@@ -65,19 +63,27 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
 
   /// [requestLocationPermission] is true only for the explicit location
   /// refresh button; entry and pull-to-refresh never show the OS prompt.
-  Future<void> _load({bool requestLocationPermission = false}) async {
+  Future<void> _load({
+    bool requestLocationPermission = false,
+    bool onEntry = false,
+  }) async {
     final access = context.read<AccessController>().accessContext;
     if (access == null) return;
     unawaited(_corrections.load(access: access));
     final branchController = context.read<BranchContextController>();
     final homeController = context.read<EmployeeHomeController>();
     final activeBranch = branchController.activeBranch;
-    await homeController.loadHomeSummary(
-      access: activeBranch == null
-          ? access
-          : access.copyWith(activeBranch: activeBranch),
-      requestLocationPermission: requestLocationPermission,
-    );
+    final scoped = activeBranch == null
+        ? access
+        : access.copyWith(activeBranch: activeBranch);
+    if (onEntry) {
+      await homeController.openHome(access: scoped);
+    } else {
+      await homeController.loadHomeSummary(
+        access: scoped,
+        requestLocationPermission: requestLocationPermission,
+      );
+    }
     if (!mounted) return;
 
     final summary = homeController.summary;
@@ -219,25 +225,10 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
             ),
           ],
         );
-        final rightColumn = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (TodayAssignmentCard.hasContent(summary)) ...[
-              TodayAssignmentCard(summary: summary),
-              const SizedBox(height: AppSpacing.lg),
-            ],
-            AttendanceSummaryCard(
-              summary: summary,
-              onViewHistory: () => context.go(AppRoutes.employeeAttendance),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            EmployeeReturnsCard(
-              summary: summary,
-              onSubmitReturn: () => context.go(AppRoutes.employeeReturns),
-              onViewReturns: () => context.go(AppRoutes.employeeReturns),
-            ),
-          ],
-        );
+        // Only the assignment remains beside the attendance column, so without
+        // one the attendance column takes the whole width.
+        if (!TodayAssignmentCard.hasContent(summary)) return leftColumn;
+        final rightColumn = TodayAssignmentCard(summary: summary);
 
         if (constraints.maxWidth >= AppBreakpoints.employeeHomeWide) {
           return Row(
