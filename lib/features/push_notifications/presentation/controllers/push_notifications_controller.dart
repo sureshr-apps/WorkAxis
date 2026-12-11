@@ -64,8 +64,7 @@ class PushNotificationsController {
       )
       ..add(display.taps.listen(_onTap));
     await _guarded('Could not prepare push notifications.', () async {
-      await display.prepare();
-      await messaging.prepare();
+      await Future.wait([display.prepare(), messaging.prepare()]);
       final initial = await messaging.getInitialMessage();
       if (initial != null) _onTap(initial.route);
     });
@@ -98,6 +97,8 @@ class PushNotificationsController {
     _pendingRoute = null;
     _hasPendingTap = false;
     if (!_services.isSupported || !hadUser) return;
+    // Wait for any in-flight registration work before unregistering/clearing.
+    await _work.catchError((_) {});
     await _guarded('Could not unregister this device for push.', () async {
       final stored = await _services.store.read();
       final token = stored?.token ?? await _services.messaging.getToken();
@@ -142,9 +143,9 @@ class PushNotificationsController {
         stored.userId == userId &&
         _now().difference(stored.registeredAt) < reregisterAfter;
     if (unchanged) return;
-    // The user may have signed out while the permission prompt was open.
-    if (_userId != userId) return;
+    if (_userId != userId || _disposed) return;
     await _services.registry.register(token);
+    if (_userId != userId || _disposed) return;
     await _services.store.write(
       PushRegistration(token: token, userId: userId, registeredAt: _now()),
     );

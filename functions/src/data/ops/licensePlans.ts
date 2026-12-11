@@ -82,22 +82,25 @@ export const licensePlanOps: OperationRegistry = {
       const pattern = q.bind(likeContains(text));
       q.and(`(p.name ILIKE ${pattern} OR p.plan_code ILIKE ${pattern})`);
     }
-    const licensePlans = await select(
-      db,
-      `SELECT ${PLAN_COLUMNS},
-          (SELECT count(*)::int FROM organization_license ol WHERE ol.plan_id = p.id) AS "assignedOrganizations"
-        FROM license_plan p ${q.where}
-        ORDER BY p.level ASC, p.id ASC`,
-      q.params,
-    );
-    // Platform-wide totals; the list filters do not narrow the summary.
-    const summary = await selectOne(
-      db,
-      `SELECT (SELECT count(*)::int FROM license_plan) AS "totalPlans",
-              (SELECT count(*)::int FROM license_plan WHERE status = 'active') AS "activePlans",
-              (SELECT count(*)::int FROM license_plan WHERE status = 'inactive') AS "inactivePlans",
-              (SELECT count(*)::int FROM organization_license) AS "assignedOrganizations"`,
-    );
+    const [licensePlans, summary] = await Promise.all([
+      select(
+        db,
+        `SELECT ${PLAN_COLUMNS},
+            (SELECT count(*)::int FROM organization_license ol WHERE ol.plan_id = p.id) AS "assignedOrganizations"
+          FROM license_plan p ${q.where}
+          ORDER BY p.level ASC, p.id ASC
+          LIMIT 500`,
+        q.params,
+      ),
+      // Platform-wide totals; the list filters do not narrow the summary.
+      selectOne(
+        db,
+        `SELECT (SELECT count(*)::int FROM license_plan) AS "totalPlans",
+                (SELECT count(*)::int FROM license_plan WHERE status = 'active') AS "activePlans",
+                (SELECT count(*)::int FROM license_plan WHERE status = 'inactive') AS "inactivePlans",
+                (SELECT count(*)::int FROM organization_license) AS "assignedOrganizations"`,
+      ),
+    ]);
     return { licensePlans, summary };
   },
 

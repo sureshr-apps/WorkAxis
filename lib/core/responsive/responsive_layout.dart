@@ -39,14 +39,14 @@ extension ResponsiveContext on BuildContext {
   /// - Compact (< 600): 16dp (AppSpacing.lg)
   /// - Medium (600 - 839): 24dp (AppSpacing.xl)
   /// - Expanded (>= 840): 32dp (AppSpacing.xxl)
-  EdgeInsets get responsivePagePadding => EdgeInsets.symmetric(
-    horizontal: isCompact
-        ? AppSpacing.lg
-        : (isMedium ? AppSpacing.xl : AppSpacing.xxl),
-    vertical: isCompact
-        ? AppSpacing.lg
-        : (isMedium ? AppSpacing.xl : AppSpacing.xxl),
-  );
+  EdgeInsets get responsivePagePadding {
+    final padding = switch (screenType) {
+      DeviceScreenType.compact => AppSpacing.lg,
+      DeviceScreenType.medium => AppSpacing.xl,
+      DeviceScreenType.expanded => AppSpacing.xxl,
+    };
+    return EdgeInsets.all(padding);
+  }
 }
 
 /// A widget that conditionally builds layouts based on available viewport width.

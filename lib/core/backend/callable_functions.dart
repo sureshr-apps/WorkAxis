@@ -30,8 +30,10 @@ class FirebaseCallableFunctions implements CallableFunctions {
 
   /// Resolved lazily so constructing the repository graph does not require
   /// an initialized Firebase app.
-  FirebaseFunctions get _functions =>
+  late final FirebaseFunctions _functions =
       _customFunctions ?? FirebaseFunctions.instanceFor(region: callableRegion);
+
+  static const Duration _defaultTimeout = Duration(seconds: 45);
 
   @override
   Future<Map<String, dynamic>> call(
@@ -39,7 +41,12 @@ class FirebaseCallableFunctions implements CallableFunctions {
     Map<String, dynamic> payload = const {},
   ]) async {
     try {
-      final result = await _functions.httpsCallable(name).call(payload);
+      final result = await _functions
+          .httpsCallable(
+            name,
+            options: HttpsCallableOptions(timeout: _defaultTimeout),
+          )
+          .call(payload);
       final data = result.data;
       if (data is Map) return Map<String, dynamic>.from(data);
       return const {};

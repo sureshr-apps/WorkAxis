@@ -68,7 +68,10 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
   String? get _activeBranchId =>
       context.read<BranchContextController>().activeBranch?.branchId;
 
+  int _loadSeq = 0;
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() => _loading = true);
     final access = context.read<AccessController>().accessContext;
     final member = access == null
@@ -78,7 +81,7 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
             memberId: widget.memberId,
             activeBranchId: _activeBranchId,
           );
-    if (!mounted) return;
+    if (!mounted || seq != _loadSeq) return;
     setState(() {
       _member = member;
       _loading = false;
@@ -222,7 +225,9 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen> {
       member: member,
       activeBranchId: _activeBranchId,
     );
-    if (saved != null) await _load();
+    if (saved != null && mounted) {
+      setState(() => _member = saved);
+    }
   }
 
   Future<void> _delete(

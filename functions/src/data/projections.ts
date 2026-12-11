@@ -131,13 +131,17 @@ export async function withMemberAssignments(
       ORDER BY a.assigned_at ASC, a.id ASC`,
     ids,
   );
+  const byMember = new Map<string, { branch: { id: string; name?: string } }[]>();
+  for (const r of rows) {
+    const list = byMember.get(r.memberId) ?? [];
+    list.push({
+      branch: includeName ? { id: r.branchId, name: r.branchName } : { id: r.branchId },
+    });
+    byMember.set(r.memberId, list);
+  }
   return members.map((m) => ({
     ...m,
-    userBranchAssignments_on_member: rows
-      .filter((r) => r.memberId === m.id)
-      .map((r) => ({
-        branch: includeName ? { id: r.branchId, name: r.branchName } : { id: r.branchId },
-      })),
+    userBranchAssignments_on_member: byMember.get(m.id as string) ?? [],
   }));
 }
 

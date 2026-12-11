@@ -96,39 +96,64 @@ class GeolocatorLocationSource implements LocationSource {
       ),
     ).listen(onFix, onError: onStreamError);
 
+    var reconsidering = false;
+    var reconsiderPending = false;
+
     Future<void> reconsiderNow() async {
-      retry?.cancel();
-      if (controller.isClosed) return;
-      try {
-        final permission = await Geolocator.checkPermission();
-        final action = LocationConnectionPolicy.decide(
-          subscribed: positions != null,
-          errored: errored,
-          permissionGranted:
-              permission == LocationPermission.whileInUse ||
-              permission == LocationPermission.always,
-          servicesEnabled: await Geolocator.isLocationServiceEnabled(),
-          foreground: _isForeground,
-        );
-        switch (action) {
-          case ConnectionAction.keep:
-            break;
-          case ConnectionAction.reportUnavailable:
-            emit(const LocationUnavailableEvent());
-          case ConnectionAction.subscribe:
-            positions = open();
-          case ConnectionAction.resubscribe:
-            final old = positions;
-            errored = false;
-            positions = open();
-            await old?.cancel();
-        }
-      } catch (_) {
-        errored = true;
-        emit(const LocationUnavailableEvent());
+      if (reconsidering) {
+        reconsiderPending = true;
+        return;
       }
-      // Keep looking while something is wrong or the stream is not open yet.
-      if (positions == null || errored) scheduleCheck();
+      reconsidering = true;
+      try {
+        do {
+          reconsiderPending = false;
+          retry?.cancel();
+          if (controller.isClosed) return;
+          try {
+            final results = await Future.wait([
+              Geolocator.checkPermission(),
+              Geolocator.isLocationServiceEnabled(),
+            ]);
+            if (controller.isClosed) return;
+            final permission = results[0] as LocationPermission;
+            final servicesEnabled = results[1] as bool;
+            final action = LocationConnectionPolicy.decide(
+              subscribed: positions != null,
+              errored: errored,
+              permissionGranted:
+                  permission == LocationPermission.whileInUse ||
+                  permission == LocationPermission.always,
+              servicesEnabled: servicesEnabled,
+              foreground: _isForeground,
+            );
+            switch (action) {
+              case ConnectionAction.keep:
+                break;
+              case ConnectionAction.reportUnavailable:
+                emit(const LocationUnavailableEvent());
+              case ConnectionAction.subscribe:
+                positions = open();
+              case ConnectionAction.resubscribe:
+                final old = positions;
+                errored = false;
+                positions = open();
+                await old?.cancel();
+            }
+          } catch (_) {
+            if (!controller.isClosed) {
+              errored = true;
+              emit(const LocationUnavailableEvent());
+            }
+          }
+        } while (reconsiderPending && !controller.isClosed);
+        // Keep looking while something is wrong or the stream is not open yet.
+        if (!controller.isClosed && (positions == null || errored)) {
+          scheduleCheck();
+        }
+      } finally {
+        reconsidering = false;
+      }
     }
 
     reconsider = reconsiderNow;

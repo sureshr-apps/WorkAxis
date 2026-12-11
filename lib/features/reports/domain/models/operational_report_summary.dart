@@ -41,10 +41,14 @@ class CategoryReturnMetric {
   final int count;
   final double percentage;
 
+  /// Total value (INR) of the priced returns in this category.
+  final double value;
+
   const CategoryReturnMetric({
     required this.categoryName,
     required this.count,
     required this.percentage,
+    this.value = 0,
   });
 }
 
@@ -58,6 +62,10 @@ class OperationalReportSummary {
   final double? totalHoursLogged;
   final int? exceptionCount;
   final int returnVolume;
+
+  /// Total value (INR) of the priced returns in the period. Returns saved
+  /// without a price add nothing.
+  final double returnValue;
   final double? returnRate;
 
   /// Whether [returnVolume] and branch return counts only cover [period].
@@ -75,6 +83,7 @@ class OperationalReportSummary {
     this.totalHoursLogged,
     this.exceptionCount,
     required this.returnVolume,
+    this.returnValue = 0,
     this.returnRate,
     this.returnCountsCoverPeriod = true,
     this.dailyTrends = const [],

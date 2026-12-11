@@ -43,26 +43,32 @@ class _BranchEditorRouteState extends State<BranchEditorRoute> {
 
   /// Re-resolves access before the form opens, so the editor sees the current
   /// branch assignments and manager list.
+  int _loadSeq = 0;
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _notFound = false;
     });
     final accessController = context.read<AccessController>();
     await accessController.refreshAccess();
-    if (!mounted) return;
+    if (!mounted || seq != _loadSeq) return;
     final access = accessController.accessContext;
     final controller = context.read<BranchManagementController>()
       ..clearActionError();
     BranchRecord? branch;
     if (access != null && access.organization != null) {
-      await controller.loadManagerOptions(access);
       final branchId = widget.branchId;
-      if (branchId != null) {
-        branch = await controller.getBranch(access, branchId);
-      }
+      final (_, loadedBranch) = await (
+        controller.loadManagerOptions(access),
+        branchId != null
+            ? controller.getBranch(access, branchId)
+            : Future<BranchRecord?>.value(null),
+      ).wait;
+      branch = loadedBranch;
     }
-    if (!mounted) return;
+    if (!mounted || seq != _loadSeq) return;
     setState(() {
       _access = access;
       _branch = branch;

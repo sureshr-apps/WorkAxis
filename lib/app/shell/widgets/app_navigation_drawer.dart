@@ -35,8 +35,12 @@ class AppNavigationDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accessContext = context.watch<AccessController>().accessContext;
-    final activeBranch = context.watch<BranchContextController>().activeBranch;
+    final accessContext = context.select(
+      (AccessController c) => c.accessContext,
+    );
+    final activeBranch = context.select(
+      (BranchContextController c) => c.activeBranch,
+    );
     final role = accessContext?.user.role;
     final hasMultipleBranches =
         accessContext?.hasMultipleAssignedBranches ?? false;

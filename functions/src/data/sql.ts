@@ -111,18 +111,20 @@ export async function paged<T = Row>(
   spec: { columns: string; from: string; q: Query; orderBy: string; limit: number; offset: number },
 ): Promise<{ rows: T[]; total: { _count: number }[] }> {
   const { q } = spec;
-  const total = await countRows(
-    db,
-    `SELECT count(*)::int AS "_count" FROM ${spec.from} ${q.where}`,
-    q.params,
-  );
+  const countParams = [...q.params];
+  const countSql = `SELECT count(*)::int AS "_count" FROM ${spec.from} ${q.where}`;
   const lim = q.bind(spec.limit);
   const off = q.bind(spec.offset);
-  const rows = await select<T>(
-    db,
-    `SELECT ${spec.columns} FROM ${spec.from} ${q.where} ORDER BY ${spec.orderBy} LIMIT ${lim} OFFSET ${off}`,
-    q.params,
-  );
+  const rowsSql = `SELECT ${spec.columns} FROM ${spec.from} ${q.where} ORDER BY ${spec.orderBy} LIMIT ${lim} OFFSET ${off}`;
+  if (db.isTransaction) {
+    const total = await countRows(db, countSql, countParams);
+    const rows = await select<T>(db, rowsSql, q.params);
+    return { rows, total };
+  }
+  const [total, rows] = await Promise.all([
+    countRows(db, countSql, countParams),
+    select<T>(db, rowsSql, q.params),
+  ]);
   return { rows, total };
 }
 

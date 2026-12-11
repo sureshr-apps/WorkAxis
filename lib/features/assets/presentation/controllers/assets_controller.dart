@@ -41,6 +41,7 @@ class AssetsController extends ChangeNotifier
 
   List<EmployeeAsset> _assets = const [];
   List<OrganizationMember> _members = const [];
+  String? _loadedMembersScopeKey;
   AssetQueue? _queue;
   int _total = 0;
   bool _isLoading = false;
@@ -100,25 +101,33 @@ class AssetsController extends ChangeNotifier
     _actionErrorMessage = null;
     notifyListeners();
     try {
-      final page = await _fetchPage(access, activeBranchId, offset: 0);
-      final members = access.user.role == UserRole.employee
-          ? const <OrganizationMember>[]
-          : await membersRepository.getMembers(
+      final scopeKey = '${access.organization?.id}:$activeBranchId';
+      final needsMembers =
+          access.user.role != UserRole.employee &&
+          _loadedMembersScopeKey != scopeKey;
+      final pageFuture = _fetchPage(access, activeBranchId, offset: 0);
+      final membersFuture = needsMembers
+          ? membersRepository.getMembers(
               access: access,
               activeBranchId: activeBranchId,
               maxItems: 500,
-            );
+            )
+          : Future.value(_members);
+      final (page, members) = await (pageFuture, membersFuture).wait;
       if (!_isCurrent(request, scopeGeneration)) return;
       _assets = List.unmodifiable(page.items);
       _total = page.total;
-      _members = members
-          .where(
-            (member) =>
-                member.role == UserRole.employee ||
-                (access.user.role == UserRole.orgAdmin &&
-                    member.role == UserRole.branchManager),
-          )
-          .toList(growable: false);
+      if (needsMembers) {
+        _loadedMembersScopeKey = scopeKey;
+        _members = members
+            .where(
+              (member) =>
+                  member.role == UserRole.employee ||
+                  (access.user.role == UserRole.orgAdmin &&
+                      member.role == UserRole.branchManager),
+            )
+            .toList(growable: false);
+      }
     } catch (error, stackTrace) {
       if (!_isCurrent(request, scopeGeneration)) return;
       _assets = const [];

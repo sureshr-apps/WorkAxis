@@ -94,7 +94,10 @@ class _ResponsiveKpiSectionState extends State<ResponsiveKpiSection> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(cards.length, (index) {
-            final isSelected = index == _currentPage;
+            final activePage = cards.isEmpty
+                ? 0
+                : _currentPage.clamp(0, cards.length - 1);
+            final isSelected = index == activePage;
             return AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               margin: const EdgeInsets.symmetric(horizontal: 3),

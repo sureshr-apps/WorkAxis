@@ -519,11 +519,13 @@ class ShiftLocationTracker extends ChangeNotifier implements ShiftTracking {
   Future<void> _saveState() async {
     final state = _state;
     if (state == null) return;
-    await _storage.write(
-      TrackingStorageKeys.state(state.userId),
-      jsonEncode(state.toJson()),
-    );
+    final encoded = jsonEncode(state.toJson());
+    if (encoded == _lastSavedStateJson) return;
+    _lastSavedStateJson = encoded;
+    await _storage.write(TrackingStorageKeys.state(state.userId), encoded);
   }
+
+  String? _lastSavedStateJson;
 
   Future<void> _saveQueue() async {
     final owner = _queueOwner;

@@ -10,7 +10,12 @@ let override: SqlExecutor | undefined;
 /** The process-wide database, created on first use and reused across calls. */
 export function getDb(): Promise<SqlExecutor> {
   if (override) return Promise.resolve(override);
-  current ??= createPool(readDbSettings()).then((h) => new PgExecutor(h.pool));
+  current ??= createPool(readDbSettings())
+    .then((h) => new PgExecutor(h.pool))
+    .catch((err) => {
+      current = undefined;
+      throw err;
+    });
   return current;
 }
 

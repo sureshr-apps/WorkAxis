@@ -137,6 +137,7 @@ class PlatformOrganizationsController extends ChangeNotifier
     final key = _filterKey;
     final query = _searchQuery.trim().isEmpty ? null : _searchQuery.trim();
     final status = _statusFilter;
+    final countsFuture = _loadCounts();
     try {
       final page = await repository.getOrganizationsPage(
         query: query,
@@ -162,7 +163,7 @@ class PlatformOrganizationsController extends ChangeNotifier
     }
     _isListLoading = false;
     notifyListeners();
-    await _loadCounts();
+    await countsFuture;
   }
 
   /// Appends the next page of organizations.

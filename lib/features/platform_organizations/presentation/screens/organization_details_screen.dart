@@ -202,6 +202,7 @@ class _OrganizationDetailsScreenState extends State<OrganizationDetailsScreen> {
   Future<void> _copyOrganizationCode(String code) async {
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: code));
+    if (!mounted) return;
     messenger.showSnackBar(
       const SnackBar(content: Text('Organization code copied')),
     );

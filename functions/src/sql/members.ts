@@ -93,12 +93,13 @@ async function loadMembers(
       ORDER BY a.assigned_at, b.id`,
     [rows.map((r) => r.id)],
   );
-  return rows.map((r) =>
-    toRecord(
-      r,
-      assignments.filter((a) => a.memberId === r.id),
-    ),
-  );
+  const byMember = new Map<string, AssignmentRow[]>();
+  for (const a of assignments) {
+    const list = byMember.get(a.memberId) ?? [];
+    list.push(a);
+    byMember.set(a.memberId, list);
+  }
+  return rows.map((r) => toRecord(r, byMember.get(r.id) ?? []));
 }
 
 function toRecord(r: MemberRow, branches: AssignmentRow[]): MemberRecord {

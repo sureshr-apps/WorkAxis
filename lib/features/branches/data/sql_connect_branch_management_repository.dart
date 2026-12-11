@@ -172,10 +172,11 @@ class SqlConnectBranchManagementRepository
   Future<Set<String>> _currentManagerIds(BranchRecord branch) async {
     final ids = <String>{};
     var offset = 0;
-    while (true) {
+    for (var pageIndex = 0; pageIndex < 50; pageIndex++) {
       final page = await _members.listByBranch(
         organizationId: branch.organizationId,
         branchId: branch.id,
+        role: UserRole.branchManager,
         limit: _managerPageSize,
         offset: offset,
       );
@@ -187,6 +188,7 @@ class SqlConnectBranchManagementRepository
       if (!page.hasMore) return ids;
       offset = page.nextOffset;
     }
+    return ids;
   }
 
   Future<T> _guard<T>(Future<T> Function() body) async {

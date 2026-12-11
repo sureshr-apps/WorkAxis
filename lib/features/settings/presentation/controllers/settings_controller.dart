@@ -51,44 +51,56 @@ class SettingsController extends ChangeNotifier
 
   Future<void> loadOrganization({required UserAccessContext access}) async {
     final token = _loads.next();
-    _organizationStatus = SettingsLoadStatus.loading;
-    _loadErrorMessage = null;
-    notifyListeners();
+    final hasCached = _organization != null;
+    if (!hasCached) {
+      _organizationStatus = SettingsLoadStatus.loading;
+      _loadErrorMessage = null;
+      notifyListeners();
+    }
     try {
       final result = await repository.getOrganizationSettings(access: access);
       if (!_loads.isCurrent(token)) return;
       _organization = result;
       _organizationStatus = SettingsLoadStatus.loaded;
+      _loadErrorMessage = null;
     } catch (e, st) {
       if (!_loads.isCurrent(token)) return;
-      _loadErrorMessage = userMessageFor(
-        e,
-        st,
-        fallback: 'Could not load organization settings. Please try again.',
-      );
-      _organizationStatus = SettingsLoadStatus.error;
+      if (!hasCached) {
+        _loadErrorMessage = userMessageFor(
+          e,
+          st,
+          fallback: 'Could not load organization settings. Please try again.',
+        );
+        _organizationStatus = SettingsLoadStatus.error;
+      }
     }
     notifyListeners();
   }
 
   Future<void> loadPlatform({required UserAccessContext access}) async {
     final token = _loads.next();
-    _platformStatus = SettingsLoadStatus.loading;
-    _loadErrorMessage = null;
-    notifyListeners();
+    final hasCached = _platform != null;
+    if (!hasCached) {
+      _platformStatus = SettingsLoadStatus.loading;
+      _loadErrorMessage = null;
+      notifyListeners();
+    }
     try {
       final result = await repository.getPlatformSettings(access: access);
       if (!_loads.isCurrent(token)) return;
       _platform = result;
       _platformStatus = SettingsLoadStatus.loaded;
+      _loadErrorMessage = null;
     } catch (e, st) {
       if (!_loads.isCurrent(token)) return;
-      _loadErrorMessage = userMessageFor(
-        e,
-        st,
-        fallback: 'Could not load platform settings. Please try again.',
-      );
-      _platformStatus = SettingsLoadStatus.error;
+      if (!hasCached) {
+        _loadErrorMessage = userMessageFor(
+          e,
+          st,
+          fallback: 'Could not load platform settings. Please try again.',
+        );
+        _platformStatus = SettingsLoadStatus.error;
+      }
     }
     notifyListeners();
   }

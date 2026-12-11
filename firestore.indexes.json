@@ -57,6 +57,24 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "organizationId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "employeeId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "workDateString",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "attendance_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "branchId",
           "order": "ASCENDING"
         },
@@ -173,6 +191,33 @@
       "fields": [
         { "fieldPath": "reminderSent", "order": "ASCENDING" },
         { "fieldPath": "checkoutReminderAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "attendance_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "employeeId", "order": "ASCENDING" },
+        { "fieldPath": "checkoutStatus", "order": "ASCENDING" },
+        { "fieldPath": "workDateString", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "location_alerts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "organizationId", "order": "ASCENDING" },
+        { "fieldPath": "outsideSince", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "location_alerts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "organizationId", "order": "ASCENDING" },
+        { "fieldPath": "branchId", "order": "ASCENDING" },
+        { "fieldPath": "employeeRole", "order": "ASCENDING" },
+        { "fieldPath": "outsideSince", "order": "DESCENDING" }
       ]
     }
   ],

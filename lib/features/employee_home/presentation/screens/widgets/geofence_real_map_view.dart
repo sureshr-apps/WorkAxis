@@ -62,11 +62,81 @@ class GeofenceRealMapView extends StatefulWidget {
 
 class _GeofenceRealMapViewState extends State<GeofenceRealMapView> {
   bool _hasLocationPermission = false;
+  GoogleMapController? _mapController;
+  late Set<Circle> _circles;
+  late Set<Marker> _markers;
 
   @override
   void initState() {
     super.initState();
+    _rebuildOverlays();
     _checkPermission();
+  }
+
+  @override
+  void didUpdateWidget(covariant GeofenceRealMapView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final coordsChanged =
+        widget.latitude != oldWidget.latitude ||
+        widget.longitude != oldWidget.longitude ||
+        widget.geofenceRadiusMeters != oldWidget.geofenceRadiusMeters;
+    final appearanceChanged =
+        coordsChanged ||
+        widget.isWithinGeofence != oldWidget.isWithinGeofence ||
+        widget.branchName != oldWidget.branchName;
+    if (appearanceChanged) {
+      _rebuildOverlays();
+    }
+    if (coordsChanged && _mapController != null) {
+      final lat = widget.latitude ?? GeofenceRealMapView.defaultLatitude;
+      final lng = widget.longitude ?? GeofenceRealMapView.defaultLongitude;
+      final radius =
+          widget.geofenceRadiusMeters ??
+          GeofenceRealMapView.defaultRadiusMeters;
+      _mapController!.moveCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(target: LatLng(lat, lng), zoom: _computeZoom(radius)),
+        ),
+      );
+    }
+  }
+
+  void _rebuildOverlays() {
+    final lat = widget.latitude ?? GeofenceRealMapView.defaultLatitude;
+    final lng = widget.longitude ?? GeofenceRealMapView.defaultLongitude;
+    final radius =
+        widget.geofenceRadiusMeters ?? GeofenceRealMapView.defaultRadiusMeters;
+    final center = LatLng(lat, lng);
+    final fenceColor = widget.isWithinGeofence
+        ? AppColors.primary
+        : AppColors.error;
+
+    _circles = {
+      Circle(
+        circleId: const CircleId('geofence_perimeter'),
+        center: center,
+        radius: radius.toDouble(),
+        fillColor: fenceColor.withValues(alpha: 0.18),
+        strokeColor: fenceColor,
+        strokeWidth: 2,
+      ),
+    };
+    _markers = {
+      Marker(
+        markerId: const MarkerId('branch_center'),
+        position: center,
+        infoWindow: InfoWindow(
+          title: widget.branchName ?? 'Branch Geofence',
+          snippet: '${radius}m perimeter',
+        ),
+      ),
+    };
+  }
+
+  @override
+  void dispose() {
+    _mapController?.dispose();
+    super.dispose();
   }
 
   Future<void> _checkPermission() async {
@@ -112,15 +182,12 @@ class _GeofenceRealMapViewState extends State<GeofenceRealMapView> {
       );
     }
 
-    final fenceColor = widget.isWithinGeofence
-        ? AppColors.primary
-        : AppColors.error;
-
     return GoogleMap(
       initialCameraPosition: CameraPosition(
         target: center,
         zoom: _computeZoom(radius),
       ),
+      onMapCreated: (controller) => _mapController = controller,
       // Disallow dragging/panning per requirement
       scrollGesturesEnabled: false,
       zoomGesturesEnabled: false,
@@ -132,26 +199,8 @@ class _GeofenceRealMapViewState extends State<GeofenceRealMapView> {
       mapToolbarEnabled: false,
       compassEnabled: false,
       mapType: MapType.normal,
-      circles: {
-        Circle(
-          circleId: const CircleId('geofence_perimeter'),
-          center: center,
-          radius: radius.toDouble(),
-          fillColor: fenceColor.withValues(alpha: 0.18),
-          strokeColor: fenceColor,
-          strokeWidth: 2,
-        ),
-      },
-      markers: {
-        Marker(
-          markerId: const MarkerId('branch_center'),
-          position: center,
-          infoWindow: InfoWindow(
-            title: widget.branchName ?? 'Branch Geofence',
-            snippet: '${radius}m perimeter',
-          ),
-        ),
-      },
+      circles: _circles,
+      markers: _markers,
     );
   }
 }

@@ -47,7 +47,10 @@ class FirestoreLocationAlertsRepository implements LocationAlertsRepository {
             .where('branchId', isEqualTo: branchId)
             .where('employeeRole', isEqualTo: employeeRole);
       }
-      final snapshot = await query.limit(maxPerQuery).get();
+      final snapshot = await query
+          .orderBy('outsideSince', descending: true)
+          .limit(maxPerQuery)
+          .get();
       final alerts =
           snapshot.docs
               .map((d) => LocationAlertMapper.fromData(d.id, d.data()))

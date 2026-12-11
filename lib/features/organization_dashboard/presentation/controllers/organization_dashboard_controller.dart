@@ -30,9 +30,12 @@ class OrganizationDashboardController extends ChangeNotifier
 
   Future<void> loadDashboard({required UserAccessContext access}) async {
     final token = _requests.next();
-    _status = OrganizationDashboardStatus.loading;
-    _errorMessage = null;
-    notifyListeners();
+    final hasCached = _summary != null;
+    if (!hasCached) {
+      _status = OrganizationDashboardStatus.loading;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
       final result = await repository.getOrganizationDashboardSummary(
@@ -41,14 +44,18 @@ class OrganizationDashboardController extends ChangeNotifier
       if (!_requests.isCurrent(token)) return;
       _summary = result;
       _status = OrganizationDashboardStatus.loaded;
+      _errorMessage = null;
     } catch (e, st) {
       if (!_requests.isCurrent(token)) return;
-      _errorMessage = userMessageFor(
-        e,
-        st,
-        fallback: 'Could not load the organization overview. Please try again.',
-      );
-      _status = OrganizationDashboardStatus.error;
+      if (!hasCached) {
+        _errorMessage = userMessageFor(
+          e,
+          st,
+          fallback:
+              'Could not load the organization overview. Please try again.',
+        );
+        _status = OrganizationDashboardStatus.error;
+      }
     }
     notifyListeners();
   }

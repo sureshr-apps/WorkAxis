@@ -33,11 +33,13 @@ class CallableDataGateway implements DataGateway {
 
   /// Resolved lazily so constructing the repository graph does not require
   /// an initialized Firebase app.
-  FirebaseFunctions get _functions =>
+  late final FirebaseFunctions _functions =
       _customFunctions ??
       FirebaseFunctions.instanceFor(
         region: FirebaseCallableFunctions.callableRegion,
       );
+
+  static const Duration _defaultTimeout = Duration(seconds: 45);
 
   @override
   Future<Map<String, dynamic>> call(
@@ -45,10 +47,12 @@ class CallableDataGateway implements DataGateway {
     Map<String, dynamic> vars = const {},
   ]) async {
     try {
-      final result = await _functions.httpsCallable(callableName).call({
-        'op': op,
-        'vars': vars,
-      });
+      final result = await _functions
+          .httpsCallable(
+            callableName,
+            options: HttpsCallableOptions(timeout: _defaultTimeout),
+          )
+          .call({'op': op, 'vars': vars});
       final body = result.data;
       final data = body is Map ? body['data'] : null;
       if (data is! Map) {
@@ -65,6 +69,7 @@ class CallableDataGateway implements DataGateway {
   /// Platform channels decode JSON objects as `Map<Object?, Object?>`; convert
   /// them recursively so mappers can rely on `Map<String, dynamic>`.
   static Object? _normalize(Object? value) {
+    if (!_needsNormalize(value)) return value;
     if (value is Map) {
       return {
         for (final entry in value.entries)
@@ -73,5 +78,14 @@ class CallableDataGateway implements DataGateway {
     }
     if (value is List) return [for (final item in value) _normalize(item)];
     return value;
+  }
+
+  static bool _needsNormalize(Object? value) {
+    if (value is Map<String, dynamic>) {
+      return value.values.any(_needsNormalize);
+    }
+    if (value is Map) return true;
+    if (value is List) return value.any(_needsNormalize);
+    return false;
   }
 }

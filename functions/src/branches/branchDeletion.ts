@@ -28,34 +28,37 @@ export async function branchDeletionBlocker(
   attendanceHistory: (branchId: string) => Promise<boolean> = hasAttendanceHistory,
 ): Promise<string | null> {
   const db = await getDb();
-  const [assignments] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM user_branch_assignment WHERE branch_id = $1`,
-    [branchId],
-  );
-  const [returns] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM return_record WHERE branch_id = $1`,
-    [branchId],
-  );
-  const [leaves] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM leave_request WHERE branch_id = $1`,
-    [branchId],
-  );
-  const [offSiteWork] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM off_site_work_assignment WHERE branch_id = $1`,
-    [branchId],
-  );
-  const [overtime] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM overtime_request WHERE branch_id = $1`,
-    [branchId],
-  );
+  const [[assignments], [returns], [leaves], [offSiteWork], [overtime], hasAttendance] = await Promise.all([
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM user_branch_assignment WHERE branch_id = $1`,
+      [branchId],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM return_record WHERE branch_id = $1`,
+      [branchId],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM leave_request WHERE branch_id = $1`,
+      [branchId],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM off_site_work_assignment WHERE branch_id = $1`,
+      [branchId],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM overtime_request WHERE branch_id = $1`,
+      [branchId],
+    ),
+    attendanceHistory(branchId),
+  ]);
   if (
     (overtime?.n ?? 0) > 0 ||
     (assignments?.n ?? 0) > 0 ||
     (returns?.n ?? 0) > 0 ||
-    (leaves?.n ?? 0) > 0
-    || (offSiteWork?.n ?? 0) > 0
+    (leaves?.n ?? 0) > 0 ||
+    (offSiteWork?.n ?? 0) > 0 ||
+    hasAttendance
   ) return BRANCH_HAS_HISTORY_MESSAGE;
-  if (await attendanceHistory(branchId)) return BRANCH_HAS_HISTORY_MESSAGE;
   return null;
 }
 

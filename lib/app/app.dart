@@ -212,11 +212,18 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
 
     // Registers the phone for push once access resolves, and handles taps.
     _accessController.addListener(_onAccessChanged);
-    unawaited(_pushController.start());
   }
 
-  void _onAccessChanged() =>
-      _pushController.onAccessChanged(_accessController.accessContext);
+  bool _pushStarted = false;
+
+  void _onAccessChanged() {
+    final access = _accessController.accessContext;
+    if (access != null && !_pushStarted) {
+      _pushStarted = true;
+      unawaited(_pushController.start());
+    }
+    _pushController.onAccessChanged(access);
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

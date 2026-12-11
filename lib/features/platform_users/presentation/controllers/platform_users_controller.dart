@@ -43,14 +43,18 @@ class PlatformUsersController extends ChangeNotifier
   AccountStatus? _statusFilter;
   String _searchQuery = '';
   String _loadedFilterKey = '|';
+  String? _loadedQuery;
+  AccountStatus? _loadedStatus;
   int _loadedTotal = 0;
   int _totalCount = 0;
   int _activeCount = 0;
   int _suspendedCount = 0;
   bool _isLoading = false;
+  bool _isDetailLoading = false;
   bool _isLoadingMore = false;
   bool _isSaving = false;
   String? _errorMessage;
+  String? _detailErrorMessage;
   String? _actionErrorMessage;
   Timer? _debounce;
 
@@ -59,9 +63,11 @@ class PlatformUsersController extends ChangeNotifier
   AccountStatus? get statusFilter => _statusFilter;
   String get searchQuery => _searchQuery;
   bool get isLoading => _isLoading;
+  bool get isDetailLoading => _isDetailLoading;
   bool get isLoadingMore => _isLoadingMore;
   bool get isSaving => _isSaving;
   String? get errorMessage => _errorMessage;
+  String? get detailErrorMessage => _detailErrorMessage;
   String? get actionErrorMessage => _actionErrorMessage;
 
   /// Whether the server has more rows for the current search and filter.
@@ -84,16 +90,21 @@ class PlatformUsersController extends ChangeNotifier
     _errorMessage = null;
     notifyListeners();
     final key = _filterKey;
+    final query = _searchQuery.trim().isEmpty ? null : _searchQuery.trim();
+    final status = _statusFilter;
+    final countsFuture = _loadCounts();
     try {
       final page = await repository.getAdministratorsPage(
-        query: _searchQuery.trim().isEmpty ? null : _searchQuery.trim(),
-        status: _statusFilter,
+        query: query,
+        status: status,
         limit: pageSize,
       );
       if (!_listRequests.isCurrent(token)) return;
       _loaded = List.unmodifiable(page.items);
       _loadedTotal = page.total;
       _loadedFilterKey = key;
+      _loadedQuery = query;
+      _loadedStatus = status;
       _applyFilters();
     } catch (e, st) {
       if (!_listRequests.isCurrent(token)) return;
@@ -105,7 +116,7 @@ class PlatformUsersController extends ChangeNotifier
     }
     _isLoading = false;
     notifyListeners();
-    await _loadCounts();
+    await countsFuture;
   }
 
   /// Appends the next page.
@@ -116,8 +127,8 @@ class PlatformUsersController extends ChangeNotifier
     notifyListeners();
     try {
       final page = await repository.getAdministratorsPage(
-        query: _loadedFilterKey.startsWith('|') ? null : _searchQuery.trim(),
-        status: _statusFilter,
+        query: _loadedQuery,
+        status: _loadedStatus,
         offset: _loaded.length,
         limit: pageSize,
       );
@@ -153,8 +164,8 @@ class PlatformUsersController extends ChangeNotifier
 
   Future<PlatformAdministrator?> loadAdministrator(String id) async {
     final token = _detailRequests.next();
-    _isLoading = true;
-    _errorMessage = null;
+    _isDetailLoading = true;
+    _detailErrorMessage = null;
     _selectedAdministrator = null;
     notifyListeners();
     try {
@@ -162,19 +173,19 @@ class PlatformUsersController extends ChangeNotifier
       if (!_detailRequests.isCurrent(token)) return null;
       _selectedAdministrator = result;
       if (result == null) {
-        _errorMessage = 'This platform administrator could not be found.';
+        _detailErrorMessage = 'This platform administrator could not be found.';
       }
-      _isLoading = false;
+      _isDetailLoading = false;
       notifyListeners();
       return result;
     } catch (e, st) {
       if (!_detailRequests.isCurrent(token)) return null;
-      _errorMessage = userMessageFor(
+      _detailErrorMessage = userMessageFor(
         e,
         st,
         fallback: 'Could not load this platform administrator. Try again.',
       );
-      _isLoading = false;
+      _isDetailLoading = false;
       notifyListeners();
       return null;
     }

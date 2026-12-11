@@ -61,7 +61,7 @@ class EmployeePhotoPicker extends StatelessWidget {
         maxHeight: 1200,
         imageQuality: 85,
       );
-      if (picked != null) {
+      if (picked != null && context.mounted) {
         onImageChanged(picked.path);
       }
     } catch (e) {

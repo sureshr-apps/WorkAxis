@@ -58,11 +58,18 @@ class LicensePlansController extends ChangeNotifier
   LicensePlan? get highestVisiblePlan =>
       _visiblePlans.isEmpty ? null : _visiblePlans.last;
 
+  List<LicensePlan>? _cachedLevelsSource;
+  List<int> _cachedAvailableLevels = const [];
+
   /// Distinct levels present in the loaded rows, ascending.
   List<int> get availableLevels {
-    final levels = {for (final plan in _loadedPlans) plan.level}.toList()
-      ..sort();
-    return levels;
+    if (!identical(_cachedLevelsSource, _loadedPlans)) {
+      _cachedLevelsSource = _loadedPlans;
+      final levels = {for (final plan in _loadedPlans) plan.level}.toList()
+        ..sort();
+      _cachedAvailableLevels = List.unmodifiable(levels);
+    }
+    return _cachedAvailableLevels;
   }
 
   bool get isListLoading => _isListLoading;

@@ -123,6 +123,8 @@ export async function createPool(settings: DbSettings): Promise<PoolHandle> {
     max: settings.poolMax,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+    statement_timeout: 30_000,
   };
 
   if (settings.mode === "cloudsql") {
@@ -133,6 +135,9 @@ export async function createPool(settings: DbSettings): Promise<PoolHandle> {
       authType: AuthTypes.IAM,
     });
     const pool = new Pool({ ...base, ...options });
+    pool.on("error", (err) => {
+      logger.error("Unexpected idle PostgreSQL client error", err);
+    });
     return {
       pool,
       close: async () => {
@@ -148,6 +153,9 @@ export async function createPool(settings: DbSettings): Promise<PoolHandle> {
     port: settings.port,
     password: settings.password,
     ssl: tcpSslOptions(settings),
+  });
+  pool.on("error", (err) => {
+    logger.error("Unexpected idle PostgreSQL client error", err);
   });
   if (settings.ssl === "no-verify") {
     logger.warn("DB_SSL=no-verify: the database server certificate is not verified.");

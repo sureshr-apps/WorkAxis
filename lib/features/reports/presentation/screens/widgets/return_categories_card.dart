@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
+import 'package:workaxis/core/formatting/date_time_formatters.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/features/reports/domain/models/operational_report_summary.dart';
@@ -16,11 +17,15 @@ class ReturnCategoriesCard extends StatelessWidget {
     final scope = summary.returnCountsCoverPeriod
         ? ''
         : ' · all returns to date';
+    // Unpriced returns add nothing, so say so instead of implying a full total.
+    final value = summary.returnValue > 0
+        ? ' · ${AppFormatters.formatCurrencyInr(summary.returnValue)} priced value'
+        : '';
     return ReportSectionCard(
       icon: Icons.pie_chart_outline,
       title: 'Return Reasons & Shrinkage',
       subtitle:
-          'Distribution of return causes (${summary.returnVolume} total items$scope)',
+          'Distribution of return causes (${summary.returnVolume} total items$value$scope)',
       child: Column(
         children: [
           if (summary.returnCategories.isEmpty)
@@ -64,7 +69,8 @@ class _CategoryRow extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.sm),
               Text(
-                '${category.count} items (${category.percentage}%)',
+                '${category.count} items (${category.percentage}%)'
+                '${category.value > 0 ? ' · ${AppFormatters.formatCurrencyInr(category.value)}' : ''}',
                 style: AppTypography.labelMono,
               ),
             ],

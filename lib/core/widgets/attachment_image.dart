@@ -15,11 +15,15 @@ class AttachmentImage extends StatefulWidget {
     required this.reference,
     this.fit = BoxFit.cover,
     this.iconSize = 36,
+    this.cacheWidth,
+    this.cacheHeight,
   });
 
   final String reference;
   final BoxFit fit;
   final double iconSize;
+  final int? cacheWidth;
+  final int? cacheHeight;
 
   @override
   State<AttachmentImage> createState() => _AttachmentImageState();
@@ -72,11 +76,18 @@ class _AttachmentImageState extends State<AttachmentImage> {
         return Image.network(
           reference,
           fit: widget.fit,
+          cacheWidth: widget.cacheWidth,
+          cacheHeight: widget.cacheHeight,
           errorBuilder: (_, _, _) => _broken(),
         );
       }
-      final file = File(reference);
-      return file.existsSync() ? Image.file(file, fit: widget.fit) : _broken();
+      return Image.file(
+        File(reference),
+        fit: widget.fit,
+        cacheWidth: widget.cacheWidth,
+        cacheHeight: widget.cacheHeight,
+        errorBuilder: (_, _, _) => _broken(),
+      );
     }
     return FutureBuilder<String>(
       future: _url,
@@ -95,6 +106,8 @@ class _AttachmentImageState extends State<AttachmentImage> {
         return Image.network(
           url,
           fit: widget.fit,
+          cacheWidth: widget.cacheWidth,
+          cacheHeight: widget.cacheHeight,
           errorBuilder: (_, _, _) => _broken(),
         );
       },

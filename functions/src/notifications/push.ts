@@ -108,19 +108,21 @@ export function createNotifier(
           const owned = tokens.get(person.uid) ?? [];
           if (owned.length) groups.set(route, [...(groups.get(route) ?? []), ...owned]);
         }
-        for (const [route, group] of groups) {
-          const dead = await sender.send(
-            group.map((t) => t.token),
-            { title: message.title, body: message.body, data: { type: message.type, route } },
-          );
-          if (dead.length) {
-            const deadSet = new Set(dead);
-            await Promise.all(
-              group.filter((t) => deadSet.has(t.token))
-                .map((t) => firestore.collection(DEVICE_TOKENS).doc(t.id).delete()),
+        await Promise.all(
+          [...groups.entries()].map(async ([route, group]) => {
+            const dead = await sender.send(
+              group.map((t) => t.token),
+              { title: message.title, body: message.body, data: { type: message.type, route } },
             );
-          }
-        }
+            if (dead.length) {
+              const deadSet = new Set(dead);
+              await Promise.all(
+                group.filter((t) => deadSet.has(t.token))
+                  .map((t) => firestore.collection(DEVICE_TOKENS).doc(t.id).delete()),
+              );
+            }
+          }),
+        );
       } catch (error) {
         // Never log the message content or a token.
         logger.error("Push notification failed", { type: message.type, error });

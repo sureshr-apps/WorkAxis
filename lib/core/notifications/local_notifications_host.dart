@@ -33,4 +33,7 @@ class LocalNotificationsHost {
       if (payload != null && payload.isNotEmpty) _taps.add(payload);
     },
   );
+
+  /// Closes the tap stream controller when tearing down the host.
+  Future<void> dispose() => _taps.close();
 }

@@ -145,8 +145,8 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
           : sessionBranch ?? selectedBranch;
       final attendancePolicy = policy ?? await _fetchAttendancePolicy();
       _requireManagerAttendanceEnabled(access, attendancePolicy);
-      String? selfiePath;
-      if (selfieLocalPath != null) {
+      Future<String?>? uploadFuture;
+      if (selfieLocalPath != null && selfieLocalPath.trim().isNotEmpty) {
         final storage = _selfieStorage;
         if (storage == null) {
           throw const DatabaseException(
@@ -154,19 +154,27 @@ class FirestoreEmployeeHomeRepository implements EmployeeHomeRepository {
             userMessage: 'A selfie could not be saved. Please try again or contact your administrator.',
           );
         }
-        selfiePath = await storage.uploadScoped(
+        uploadFuture = storage.uploadScoped(
           localPath: selfieLocalPath,
           organizationId: access.organization!.id,
           kind: AttachmentKind.attendanceSelfie,
           pathSegments: [branch.id, access.user.id],
         );
       }
+      final locationFuture = attendancePolicy.requireGeolocation
+          ? _location.currentLocation()
+          : null;
+      final results = await Future.wait<Object?>([
+        uploadFuture ?? Future<String?>.value(null),
+        locationFuture ?? Future<Object?>.value(null),
+      ]);
+      final selfiePath = results[0] as String?;
       final payload = <String, dynamic>{
         'kind': _kind(action),
         'branchId': branch.id,
       };
-      if (attendancePolicy.requireGeolocation) {
-        final fix = await _location.currentLocation();
+      if (results[1] != null) {
+        final fix = results[1] as dynamic;
         payload['latitude'] = fix.latitude;
         payload['longitude'] = fix.longitude;
         payload['accuracyMeters'] = fix.accuracyMeters;

@@ -54,7 +54,10 @@ class _BranchDetailsScreenState extends State<BranchDetailsScreen> {
     if (oldWidget.branchId != widget.branchId) _load();
   }
 
+  int _loadSeq = 0;
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _isSaving = false;
@@ -64,17 +67,21 @@ class _BranchDetailsScreenState extends State<BranchDetailsScreen> {
     final access = _access;
     final controller = context.read<BranchManagementController>()
       ..clearActionError();
-    final branch = access == null
-        ? null
-        : await controller.getBranch(access, widget.branchId);
-    if (access != null) await controller.loadManagerOptions(access);
-    if (!mounted) return;
+    BranchRecord? branch;
+    if (access != null) {
+      final (loadedBranch, _) = await (
+        controller.getBranch(access, widget.branchId),
+        controller.loadManagerOptions(access),
+      ).wait;
+      branch = loadedBranch;
+    }
+    if (!mounted || seq != _loadSeq) return;
     setState(() {
       _branch = branch;
       _managerNames = branch == null
           ? const []
           : controller.managerOptions
-                .where((option) => branch.managerIds.contains(option.id))
+                .where((option) => branch!.managerIds.contains(option.id))
                 .map((option) => option.name)
                 .toList(growable: false);
       _loading = false;
@@ -180,7 +187,9 @@ class _BranchDetailsScreenState extends State<BranchDetailsScreen> {
           ? '${branch.name} suspended.'
           : '${branch.name} reactivated.',
     );
-    if (updated != null) await _load();
+    if (updated != null) {
+      setState(() => _branch = updated);
+    }
   }
 
   Future<void> _deleteBranch(BranchRecord branch) async {

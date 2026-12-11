@@ -97,14 +97,13 @@ class _GroupAttendanceRosterState extends State<GroupAttendanceRoster> {
       );
     }
     return Container(
-      constraints: const BoxConstraints(maxHeight: 360),
+      height: (members.length * 56.0).clamp(56.0, 360.0),
       decoration: BoxDecoration(
         border: Border.all(color: AppColors.outlineSubtle),
         borderRadius: AppSpacing.roundedMd,
       ),
       clipBehavior: Clip.antiAlias,
       child: ListView.separated(
-        shrinkWrap: true,
         itemCount: members.length,
         separatorBuilder: (_, _) =>
             const Divider(height: 1, color: AppColors.outlineSubtle),

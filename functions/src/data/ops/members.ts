@@ -76,7 +76,8 @@ export const membersOps: OperationRegistry = {
       `SELECT ${memberCols("m", ["id", "fullName", "username", "email", "phone", "role", "status"])}
          FROM organization_member m
         WHERE m.organization_id = $1
-        ORDER BY m.full_name ASC, m.id ASC`,
+        ORDER BY m.full_name ASC, m.id ASC
+        LIMIT 1000`,
       [orgId],
     );
     return { organizationMembers };

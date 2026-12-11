@@ -59,7 +59,10 @@ class _EmployeeWorkforceTabsState extends State<EmployeeWorkforceTabs> {
     }
   }
 
+  int _loadSeq = 0;
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -70,10 +73,10 @@ class _EmployeeWorkforceTabsState extends State<EmployeeWorkforceTabs> {
         memberId: widget.memberId,
         activeBranchId: widget.activeBranchId,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _history = result);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(
         () => _error = userMessageFor(
           error,
@@ -82,7 +85,7 @@ class _EmployeeWorkforceTabsState extends State<EmployeeWorkforceTabs> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq) setState(() => _loading = false);
     }
   }
 

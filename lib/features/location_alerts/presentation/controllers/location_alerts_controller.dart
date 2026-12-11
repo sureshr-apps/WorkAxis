@@ -35,26 +35,39 @@ class LocationAlertsController extends ChangeNotifier
   String? get errorMessage => _errorMessage;
   String? get actionErrorMessage => _actionErrorMessage;
 
-  /// Alerts still waiting for a decision: periods the employee is still
-  /// outside first, then the most recent.
-  List<LocationAlert> get needingAttention {
+  List<LocationAlert>? _cachedNeedingAttention;
+  List<LocationAlert>? _cachedReviewed;
+  List<LocationAlert>? _cachedSource;
+
+  void _ensurePartitioned() {
+    if (identical(_cachedSource, _alerts)) return;
+    _cachedSource = _alerts;
     final pending = _alerts.where((a) => a.isPending).toList()
       ..sort((a, b) {
         if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
         return b.outsideSince.compareTo(a.outsideSince);
       });
-    return List.unmodifiable(pending);
-  }
-
-  /// Alerts a manager already authorized or confirmed, newest review first.
-  List<LocationAlert> get reviewed {
     final done = _alerts.where((a) => !a.isPending).toList()
       ..sort(
         (a, b) => (b.reviewedAt ?? b.outsideSince).compareTo(
           a.reviewedAt ?? a.outsideSince,
         ),
       );
-    return List.unmodifiable(done);
+    _cachedNeedingAttention = List.unmodifiable(pending);
+    _cachedReviewed = List.unmodifiable(done);
+  }
+
+  /// Alerts still waiting for a decision: periods the employee is still
+  /// outside first, then the most recent.
+  List<LocationAlert> get needingAttention {
+    _ensurePartitioned();
+    return _cachedNeedingAttention!;
+  }
+
+  /// Alerts a manager already authorized or confirmed, newest review first.
+  List<LocationAlert> get reviewed {
+    _ensurePartitioned();
+    return _cachedReviewed!;
   }
 
   int get pendingCount => needingAttention.length;

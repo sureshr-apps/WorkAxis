@@ -107,7 +107,10 @@ export async function loadEmploymentDates(
   const uids = [...new Set(authUids.filter(Boolean))];
   if (uids.length === 0) return dates;
   const firestore = getFirestore();
-  const snapshots = await firestore.getAll(...uids.map((uid) => firestore.collection("users").doc(uid)));
+  const snapshots = await firestore.getAll(
+    ...uids.map((uid) => firestore.collection("users").doc(uid)),
+    { fieldMask: ["joiningDate", "relievingDate"] },
+  );
   for (const snapshot of snapshots) {
     const joining = snapshot.get("joiningDate");
     const relieving = snapshot.get("relievingDate");

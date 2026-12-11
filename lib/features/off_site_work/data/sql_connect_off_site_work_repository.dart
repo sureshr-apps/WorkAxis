@@ -142,22 +142,23 @@ class SqlConnectOffSiteWorkRepository implements OffSiteWorkRepository {
 
       // A single fix is read only after the employee presses the milestone
       // action. There is no position stream or background tracking here.
-      final fix = await locationProvider.currentLocation();
-      final references = <String>[];
-      for (final localPath in evidenceLocalPaths) {
-        references.add(
-          await attachments.uploadScoped(
-            localPath: localPath,
-            organizationId: assignment.organizationId,
-            kind: AttachmentKind.offSiteWorkEvidence,
-            pathSegments: [
-              assignment.branchId,
-              assignment.employeeUid,
-              assignment.id,
-            ],
-          ),
-        );
-      }
+      final fixFuture = locationProvider.currentLocation();
+      final uploadFutures = evidenceLocalPaths.map(
+        (localPath) => attachments.uploadScoped(
+          localPath: localPath,
+          organizationId: assignment.organizationId,
+          kind: AttachmentKind.offSiteWorkEvidence,
+          pathSegments: [
+            assignment.branchId,
+            assignment.employeeUid,
+            assignment.id,
+          ],
+        ),
+      );
+      final (fix, references) = await (
+        fixFuture,
+        Future.wait(uploadFutures),
+      ).wait;
       return await remote.recordMilestone(
         assignmentId: assignmentId,
         milestone: milestone,

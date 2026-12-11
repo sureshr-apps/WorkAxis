@@ -57,7 +57,6 @@ class _BranchManagementScreenState extends State<BranchManagementScreen> {
     if (access == null) return;
     final controller = context.read<BranchManagementController>();
     await controller.loadBranches(access);
-    await controller.loadManagerOptions(access);
   }
 
   @override

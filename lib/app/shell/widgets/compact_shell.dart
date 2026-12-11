@@ -32,7 +32,9 @@ class CompactShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accessContext = context.watch<AccessController>().accessContext;
+    final accessContext = context.select(
+      (AccessController c) => c.accessContext,
+    );
     final user = accessContext?.user;
     final canChangeBranch =
         (user?.role == UserRole.branchManager ||

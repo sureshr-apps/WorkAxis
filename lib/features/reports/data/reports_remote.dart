@@ -4,13 +4,21 @@ import 'package:workaxis/features/reports/data/report_period_range.dart';
 
 /// Return aggregates for a reporting window.
 class ReportReturnStats {
-  const ReportReturnStats({required this.byBranch, required this.byReason});
+  const ReportReturnStats({
+    required this.byBranch,
+    required this.byReason,
+    this.valueByReason = const {},
+  });
 
   /// Return count per branch id.
   final Map<String, int> byBranch;
 
   /// Return count per stored reason (the `returnReason` value).
   final Map<String, int> byReason;
+
+  /// Total value (quantity x unit price, INR) per stored reason. Returns saved
+  /// without a price add nothing, so this only covers priced returns.
+  final Map<String, double> valueByReason;
 }
 
 /// Thin seam over the data gateway's aggregate queries used by reports, so the
@@ -53,6 +61,10 @@ class DataConnectReportsRemote implements ReportsRemote {
     return ReportReturnStats(
       byBranch: groupedCounts(data.objects('returnRecords'), 'branchId'),
       byReason: groupedCounts(data.objects('returnsByReason'), 'returnReason'),
+      valueByReason: groupedValues(
+        data.objects('returnsByReason'),
+        'returnReason',
+      ),
     );
   }
 
@@ -69,6 +81,10 @@ class DataConnectReportsRemote implements ReportsRemote {
     return ReportReturnStats(
       byBranch: {branchId: sumCounts(data.objects('returnsByStatus'))},
       byReason: groupedCounts(data.objects('returnsByReason'), 'returnReason'),
+      valueByReason: groupedValues(
+        data.objects('returnsByReason'),
+        'returnReason',
+      ),
     );
   }
 }

@@ -188,10 +188,13 @@ export const attendanceReviewOps: OperationRegistry = {
     const note = optString(vars, "note", 1, 500)?.trim() || null;
     const firestore = getFirestore();
     const correctionRef = firestore.collection(CORRECTIONS).doc(id);
-    const reviewer = await reviewerName(db, actor);
+    const [reviewer, storedSnap] = await Promise.all([
+      reviewerName(db, actor),
+      correctionRef.get(),
+    ]);
     // The corrected check-out changes the session's overtime, which is measured
     // against the accepted windows (read here: they live in SQL).
-    const stored = (await correctionRef.get()).data();
+    const stored = storedSnap.data();
     if (!stored) throw notFound("Correction request not found.");
     const windows = await loadWindowsForWorkDate(
       db, String(stored.organizationId), String(stored.employeeId), String(stored.workDateString),

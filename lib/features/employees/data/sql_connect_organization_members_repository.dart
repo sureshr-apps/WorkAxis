@@ -167,26 +167,30 @@ class SqlConnectOrganizationMembersRepository
     final uploader = attachments;
     if (uploader == null) return member;
     final orgId = OrganizationMemberPolicy.requireOrganizationId(access);
-    final profile = await uploader.ensureStored(
-      member.profilePhotoUrl,
-      organizationId: orgId,
-      kind: AttachmentKind.profilePhoto,
-    );
-    final aadhaar = await uploader.ensureStored(
-      member.aadhaarPhotoUrl,
-      organizationId: orgId,
-      kind: AttachmentKind.aadhaarDocument,
-    );
+    final (profile, aadhaar, documentUrls) = await (
+      uploader.ensureStored(
+        member.profilePhotoUrl,
+        organizationId: orgId,
+        kind: AttachmentKind.profilePhoto,
+      ),
+      uploader.ensureStored(
+        member.aadhaarPhotoUrl,
+        organizationId: orgId,
+        kind: AttachmentKind.aadhaarDocument,
+      ),
+      Future.wait([
+        for (final document in member.documents)
+          uploader.ensureStored(
+            document.url,
+            organizationId: orgId,
+            kind: AttachmentKind.aadhaarDocument,
+          ),
+      ]),
+    ).wait;
     final documents = [
-      for (final document in member.documents)
-        document.copyWith(
-          url:
-              await uploader.ensureStored(
-                document.url,
-                organizationId: orgId,
-                kind: AttachmentKind.aadhaarDocument,
-              ) ??
-              document.url,
+      for (var i = 0; i < member.documents.length; i++)
+        member.documents[i].copyWith(
+          url: documentUrls[i] ?? member.documents[i].url,
         ),
     ];
     return member.copyWith(
@@ -481,6 +485,10 @@ class SqlConnectOrganizationMembersRepository
     return await _enrichSingle(access, saved, activeBranchId: activeBranchId);
   }
 
+  /// Adds each member's profile for list pages. One `get` per member, run in
+  /// parallel: the `users` rules allow a read by id but not a `whereIn` query
+  /// that cannot prove branch scope. Private HR data is left to [getMember],
+  /// since a list never shows it.
   Future<List<OrganizationMember>> _enrichWithProfiles(
     UserAccessContext access,
     List<OrganizationMember> members, {
@@ -492,16 +500,7 @@ class SqlConnectOrganizationMembersRepository
       members.map((member) {
         final uid = member.authUid;
         if (uid == null || uid.isEmpty) return Future.value(member);
-        return _enrichOne(
-          db,
-          member,
-          uid,
-          canReadPrivate: _canReadPrivate(
-            access,
-            member,
-            activeBranchId: activeBranchId,
-          ),
-        );
+        return _enrichOne(db, member, uid, canReadPrivate: false);
       }),
     );
   }

@@ -5,7 +5,9 @@ import 'package:workaxis/app/theme/app_typography.dart';
 
 /// Configures the Material 3 theme according to Operations Enterprise M3.
 abstract final class AppTheme {
-  static ThemeData get light {
+  static final ThemeData light = _buildLight();
+
+  static ThemeData _buildLight() {
     final colorScheme = ColorScheme(
       brightness: Brightness.light,
       primary: AppColors.primary,

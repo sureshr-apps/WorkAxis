@@ -8,6 +8,7 @@ import 'package:workaxis/core/storage/attachment_storage.dart';
 class AttachmentUploader {
   AttachmentUploader(this._storage);
 
+  static const int _maxCached = 100;
   final AttachmentStorage _storage;
   final Map<String, String> _uploaded = {};
 
@@ -27,7 +28,13 @@ class AttachmentUploader {
       organizationId: organizationId,
       kind: kind,
     );
+    if (_uploaded.length >= _maxCached) {
+      _uploaded.remove(_uploaded.keys.first);
+    }
     _uploaded[local] = reference;
     return reference;
   }
+
+  /// Clears cached upload mappings (e.g. on sign-out).
+  void clear() => _uploaded.clear();
 }

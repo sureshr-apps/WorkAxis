@@ -30,7 +30,12 @@ class EmployeeHomeController extends ChangeNotifier
   final RequestGeneration _requests = RequestGeneration();
   final RequestGeneration _actionRequests = RequestGeneration();
   final RequestGeneration _policyRequests = RequestGeneration();
+  final ValueNotifier<int> _clockTick = ValueNotifier<int>(0);
   EmployeeHomeStatus _status = EmployeeHomeStatus.initial;
+
+  /// Fires once per second while a shift is running so only the elapsed clock
+  /// widget needs to rebuild.
+  ValueListenable<int> get clockTick => _clockTick;
   EmployeeHomeSummary? _summary;
   String? _errorMessage;
   String? _actionErrorMessage;
@@ -261,7 +266,7 @@ class EmployeeHomeController extends ChangeNotifier
     if (running) {
       _ticker ??= Timer.periodic(
         const Duration(seconds: 1),
-        (_) => notifyListeners(),
+        (_) => _clockTick.value++,
       );
     } else {
       _ticker?.cancel();
@@ -272,6 +277,7 @@ class EmployeeHomeController extends ChangeNotifier
   @override
   void dispose() {
     _ticker?.cancel();
+    _clockTick.dispose();
     super.dispose();
   }
 

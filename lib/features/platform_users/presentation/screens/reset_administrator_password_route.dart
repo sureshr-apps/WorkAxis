@@ -86,7 +86,9 @@ class _ResetAdministratorPasswordRouteState
     }
     final administrator = _administrator;
     if (administrator == null) {
-      final loadError = context.watch<PlatformUsersController>().errorMessage;
+      final loadError = context
+          .watch<PlatformUsersController>()
+          .detailErrorMessage;
       return RecordNotFoundPage(
         backLabel: 'Platform Users',
         currentLabel: 'Administrator',

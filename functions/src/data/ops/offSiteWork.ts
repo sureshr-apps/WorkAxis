@@ -181,12 +181,18 @@ async function validateEvidenceReferences(
     if (!/^[0-9a-f-]{36}\.(jpg|png)$/i.test(name)) {
       throw invalid("Evidence photo path is invalid.");
     }
-    let metadata;
-    try {
-      [metadata] = await bucket.file(reference).getMetadata();
-    } catch {
-      throw invalid("An evidence photo could not be verified. Please retry.");
-    }
+  }
+  const metadataList = await Promise.all(
+    references.map(async (reference) => {
+      try {
+        const [metadata] = await bucket.file(reference).getMetadata();
+        return metadata;
+      } catch {
+        throw invalid("An evidence photo could not be verified. Please retry.");
+      }
+    }),
+  );
+  for (const metadata of metadataList) {
     const size = Number(metadata.size ?? 0);
     if (
       size < 1 ||

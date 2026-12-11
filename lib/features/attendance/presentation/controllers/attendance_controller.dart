@@ -38,19 +38,42 @@ class AttendanceController extends ChangeNotifier
   bool get isSaving => _isSaving;
   String? get errorMessage => _errorMessage;
   String? get actionErrorMessage => _actionErrorMessage;
-  int get needsReviewCount =>
-      AttendanceDaySummary.fromEntries(_entries)
-          .where((summary) => summary.needsReviewCount > 0)
-          .length;
+  List<AttendanceEntry>? _cachedEntries;
+  int _needsReviewCount = 0;
+  int _onTimeCount = 0;
+  int _lateCount = 0;
 
-  int get onTimeCount =>
-      AttendanceDaySummary.fromEntries(_entries)
-          .where((summary) => summary.status == AttendanceStatus.present)
-          .length;
-  int get lateCount =>
-      AttendanceDaySummary.fromEntries(_entries)
-          .where((summary) => summary.status == AttendanceStatus.late)
-          .length;
+  void _ensureCounts() {
+    if (identical(_cachedEntries, _entries)) return;
+    _cachedEntries = _entries;
+    final summaries = AttendanceDaySummary.fromEntries(_entries);
+    var review = 0;
+    var onTime = 0;
+    var late = 0;
+    for (final s in summaries) {
+      if (s.needsReviewCount > 0) review++;
+      if (s.status == AttendanceStatus.present) onTime++;
+      if (s.status == AttendanceStatus.late) late++;
+    }
+    _needsReviewCount = review;
+    _onTimeCount = onTime;
+    _lateCount = late;
+  }
+
+  int get needsReviewCount {
+    _ensureCounts();
+    return _needsReviewCount;
+  }
+
+  int get onTimeCount {
+    _ensureCounts();
+    return _onTimeCount;
+  }
+
+  int get lateCount {
+    _ensureCounts();
+    return _lateCount;
+  }
 
   /// Today's business date according to the injected clock.
   DateTime get today => BusinessTime.today(_now);

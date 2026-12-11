@@ -106,6 +106,7 @@ class AuthController extends ChangeNotifier with SafeNotifier {
     required String identifier,
     required String password,
   }) async {
+    if (_isLoading) return false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();

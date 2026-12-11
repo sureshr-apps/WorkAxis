@@ -4,84 +4,84 @@ import 'package:workaxis/app/theme/app_colors.dart';
 
 /// Centralized typographic scale adhering to Operations Enterprise M3 guidelines.
 abstract final class AppTypography {
-  static TextStyle get displayLarge => GoogleFonts.inter(
+  static final TextStyle displayLarge = GoogleFonts.inter(
     fontSize: 32,
     fontWeight: FontWeight.w700,
     height: 40 / 32,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get displayLargeMobile => GoogleFonts.inter(
+  static final TextStyle displayLargeMobile = GoogleFonts.inter(
     fontSize: 26,
     fontWeight: FontWeight.w700,
     height: 34 / 26,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get headlineLarge => GoogleFonts.inter(
+  static final TextStyle headlineLarge = GoogleFonts.inter(
     fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 32 / 24,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get headlineMedium => GoogleFonts.inter(
+  static final TextStyle headlineMedium = GoogleFonts.inter(
     fontSize: 20,
     fontWeight: FontWeight.w600,
     height: 26 / 20,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get titleLarge => GoogleFonts.inter(
+  static final TextStyle titleLarge = GoogleFonts.inter(
     fontSize: 18,
     fontWeight: FontWeight.w600,
     height: 24 / 18,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get titleMedium => GoogleFonts.inter(
+  static final TextStyle titleMedium = GoogleFonts.inter(
     fontSize: 16,
     fontWeight: FontWeight.w500,
     height: 24 / 16,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get bodyLarge => GoogleFonts.inter(
+  static final TextStyle bodyLarge = GoogleFonts.inter(
     fontSize: 16,
     fontWeight: FontWeight.w400,
     height: 24 / 16,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get bodyMedium => GoogleFonts.inter(
+  static final TextStyle bodyMedium = GoogleFonts.inter(
     fontSize: 14,
     fontWeight: FontWeight.w400,
     height: 20 / 14,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get bodySmall => GoogleFonts.inter(
+  static final TextStyle bodySmall = GoogleFonts.inter(
     fontSize: 12,
     fontWeight: FontWeight.w400,
     height: 16 / 12,
     color: AppColors.onSurfaceVariant,
   );
 
-  static TextStyle get labelLarge => GoogleFonts.inter(
+  static final TextStyle labelLarge = GoogleFonts.inter(
     fontSize: 14,
     fontWeight: FontWeight.w500,
     height: 20 / 14,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get labelMedium => GoogleFonts.inter(
+  static final TextStyle labelMedium = GoogleFonts.inter(
     fontSize: 12,
     fontWeight: FontWeight.w500,
     height: 16 / 12,
     color: AppColors.onSurface,
   );
 
-  static TextStyle get labelSmall => GoogleFonts.inter(
+  static final TextStyle labelSmall = GoogleFonts.inter(
     fontSize: 11,
     fontWeight: FontWeight.w500,
     height: 14 / 11,
@@ -89,7 +89,7 @@ abstract final class AppTypography {
   );
 
   /// Fixed-pitch font for branch codes, badges, employee IDs, and timestamps.
-  static TextStyle get labelMono => GoogleFonts.jetBrainsMono(
+  static final TextStyle labelMono = GoogleFonts.jetBrainsMono(
     fontSize: 12,
     fontWeight: FontWeight.w500,
     height: 16 / 12,

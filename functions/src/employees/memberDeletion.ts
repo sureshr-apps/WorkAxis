@@ -28,39 +28,36 @@ export function memberDeletionBlocker(history: MemberHistory): string | null {
 /** Reads the history that refers to an account: returns in SQL, attendance in Firestore. */
 export async function loadMemberHistory(authUid: string): Promise<MemberHistory> {
   const db = await getDb();
-  const [returns] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM return_record WHERE employee_uid = $1`,
-    [authUid],
-  );
-  const [leaves] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM leave_request WHERE applicant_uid = $1`,
-    [authUid],
-  );
-  const [offSiteWork] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM off_site_work_assignment WHERE employee_uid = $1`,
-    [authUid],
-  );
-  const [overtime] = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM overtime_request
-      WHERE employee_uid = $1 OR requested_by_uid = $1 OR responded_by_uid = $1`,
-    [authUid],
-  );
   const firestore = getFirestore();
-  const entries = await firestore
-    .collection("attendance_entries")
-    .where("employeeId", "==", authUid)
-    .limit(1)
-    .get();
-  const batches = await firestore
-    .collection("group_attendance_batches")
-    .where("employeeIds", "array-contains", authUid)
-    .limit(1)
-    .get();
+  const [[returns], [leaves], [offSiteWork], [overtime], entries] = await Promise.all([
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM return_record WHERE employee_uid = $1`,
+      [authUid],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM leave_request WHERE applicant_uid = $1`,
+      [authUid],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM off_site_work_assignment WHERE employee_uid = $1`,
+      [authUid],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM overtime_request
+        WHERE employee_uid = $1 OR requested_by_uid = $1 OR responded_by_uid = $1`,
+      [authUid],
+    ),
+    firestore
+      .collection("attendance_entries")
+      .where("employeeId", "==", authUid)
+      .limit(1)
+      .get(),
+  ]);
   return {
     returnCount: returns?.n ?? 0,
     leaveRequestCount: leaves?.n ?? 0,
     offSiteWorkCount: offSiteWork?.n ?? 0,
     overtimeRequestCount: overtime?.n ?? 0,
-    hasAttendance: !entries.empty || !batches.empty,
+    hasAttendance: !entries.empty,
   };
 }

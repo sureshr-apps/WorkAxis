@@ -174,49 +174,26 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     final hasEmployeeViews =
         role == UserRole.branchManager || role == UserRole.orgAdmin;
     final isSummaryView = _tab == _PayslipTab.summary;
-    final availableRecords =
-        payroll?.records.where((record) => record.available).toList() ??
-        const <PayrollRecord>[];
-    final total =
-        payroll?.summary?.grossPay ??
-        payroll?.records
-            .where((record) => record.available)
-            .fold<double>(0, (sum, record) => sum + record.grossPay) ??
-        0;
-    final payslipCount =
-        payroll?.summary?.availableCount ??
-        payroll?.records.where((record) => record.available).length ??
-        0;
-    final payableHours =
-        payroll?.summary?.payableHours ??
-        availableRecords.fold<double>(
-          0,
-          (sum, record) => sum + record.payableHours,
-        );
-    final payableWorkdays =
-        payroll?.summary?.payableWorkdays ??
-        availableRecords.fold<double>(
-          0,
-          (sum, record) => sum + record.payableWorkdays,
-        );
-    final overtimeHours =
-        payroll?.summary?.overtimeHours ??
-        availableRecords.fold<double>(
-          0,
-          (sum, record) => sum + record.overtimeHours,
-        );
-    final approvedOvertimeHours =
-        payroll?.summary?.approvedOvertimeHours ??
-        availableRecords.fold<double>(
-          0,
-          (sum, record) => sum + record.approvedOvertimeHours,
-        );
-    final overtimePay =
-        payroll?.summary?.overtimePay ??
-        availableRecords.fold<double>(
-          0,
-          (sum, record) => sum + record.overtimePay,
-        );
+    final summary = payroll?.summary;
+    var total = summary?.grossPay ?? 0.0;
+    var payslipCount = summary?.availableCount ?? 0;
+    var payableHours = summary?.payableHours ?? 0.0;
+    var payableWorkdays = summary?.payableWorkdays ?? 0.0;
+    var overtimeHours = summary?.overtimeHours ?? 0.0;
+    var approvedOvertimeHours = summary?.approvedOvertimeHours ?? 0.0;
+    var overtimePay = summary?.overtimePay ?? 0.0;
+    if (summary == null && payroll != null) {
+      for (final record in payroll.records) {
+        if (!record.available) continue;
+        payslipCount++;
+        total += record.grossPay;
+        payableHours += record.payableHours;
+        payableWorkdays += record.payableWorkdays;
+        overtimeHours += record.overtimeHours;
+        approvedOvertimeHours += record.approvedOvertimeHours;
+        overtimePay += record.overtimePay;
+      }
+    }
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -487,16 +464,20 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                     if (payroll.records.isEmpty)
                       const _EmptyPayroll()
                     else
-                      for (final record in payroll.records) ...[
-                        PayrollRecordCard(
-                          record: record,
+                      ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: payroll.records.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpacing.md),
+                        itemBuilder: (context, index) => PayrollRecordCard(
+                          record: payroll.records[index],
                           month: payroll.month,
                           basis: payroll.basis,
                           overtimeEnabled: payroll.overtimeEnabled,
                           onExportPdf: _exportPdf,
                         ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
+                      ),
                   ],
                 ],
                 const SizedBox(height: AppSpacing.xxl),
@@ -545,21 +526,31 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     );
   }
 
+  bool _isExporting = false;
+
   Future<void> _exportXlsx(MonthlyPayroll payroll) async {
+    if (_isExporting) return;
+    _isExporting = true;
     try {
       await _exports.exportMonthlyXlsx(payroll);
       if (mounted) _toast('Monthly XLSX exported.');
     } catch (_) {
       if (mounted) _toast('The XLSX export could not be saved.');
+    } finally {
+      _isExporting = false;
     }
   }
 
   Future<void> _exportSummaryXlsx(MonthlyPayroll payroll) async {
+    if (_isExporting) return;
+    _isExporting = true;
     try {
       await _exports.exportSummaryXlsx(payroll);
       if (mounted) _toast('Payroll summary exported.');
     } catch (_) {
       if (mounted) _toast('The payroll summary export could not be saved.');
+    } finally {
+      _isExporting = false;
     }
   }
 
@@ -569,6 +560,8 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     String basis,
     bool overtimeEnabled,
   ) async {
+    if (_isExporting) return;
+    _isExporting = true;
     try {
       await _exports.exportIndividualPdf(
         record: record,
@@ -579,6 +572,8 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
       if (mounted) _toast('Payslip PDF exported.');
     } catch (_) {
       if (mounted) _toast('The payslip PDF could not be saved.');
+    } finally {
+      _isExporting = false;
     }
   }
 

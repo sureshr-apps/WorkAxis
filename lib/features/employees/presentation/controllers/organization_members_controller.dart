@@ -70,6 +70,9 @@ class OrganizationMembersController extends ChangeNotifier
     String? activeBranchId,
   }) async {
     final token = _requests.next();
+    final query = _query;
+    final status = _statusFilter;
+    final role = _roleFilter;
     _isLoading = true;
     _isLoadingMore = false;
     _errorMessage = null;
@@ -78,12 +81,15 @@ class OrganizationMembersController extends ChangeNotifier
       final page = await repository.getMembersPage(
         access: access,
         activeBranchId: activeBranchId,
-        query: _query,
-        status: _statusFilter,
-        role: _roleFilter,
+        query: query,
+        status: status,
+        role: role,
         limit: pageSize,
       );
       if (!_requests.isCurrent(token)) return;
+      _loadedQuery = query;
+      _loadedStatus = status;
+      _loadedRole = role;
       _members = List.unmodifiable(page.items);
       _total = page.total;
     } catch (e, st) {
@@ -97,6 +103,10 @@ class OrganizationMembersController extends ChangeNotifier
     _isLoading = false;
     notifyListeners();
   }
+
+  String _loadedQuery = '';
+  AccountStatus? _loadedStatus;
+  UserRole? _loadedRole;
 
   /// Appends the next page when more accounts exist.
   Future<void> loadMore({
@@ -112,9 +122,9 @@ class OrganizationMembersController extends ChangeNotifier
       final page = await repository.getMembersPage(
         access: access,
         activeBranchId: activeBranchId,
-        query: _query,
-        status: _statusFilter,
-        role: _roleFilter,
+        query: _loadedQuery,
+        status: _loadedStatus,
+        role: _loadedRole,
         offset: _members.length,
         limit: pageSize,
       );
@@ -379,6 +389,8 @@ class OrganizationMembersController extends ChangeNotifier
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    final pending = _pendingSearch;
+    if (pending != null && !pending.isCompleted) pending.complete();
     super.dispose();
   }
 }

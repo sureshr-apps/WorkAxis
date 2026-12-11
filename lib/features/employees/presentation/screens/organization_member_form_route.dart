@@ -53,14 +53,17 @@ class _OrganizationMemberFormRouteState
     if (oldWidget.memberId != widget.memberId) _load();
   }
 
+  int _loadSeq = 0;
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _notFound = false;
     });
     final accessController = context.read<AccessController>();
     await accessController.refreshAccess();
-    if (!mounted) return;
+    if (!mounted || seq != _loadSeq) return;
     final access = accessController.accessContext;
     final branchId = context
         .read<BranchContextController>()
@@ -76,7 +79,7 @@ class _OrganizationMemberFormRouteState
             memberId: memberId,
             activeBranchId: branchId,
           );
-    if (!mounted) return;
+    if (!mounted || seq != _loadSeq) return;
     setState(() {
       _access = access;
       _branchId = branchId;

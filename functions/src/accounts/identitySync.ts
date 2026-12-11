@@ -76,33 +76,39 @@ export const reconcileIdentitySync = onSchedule(
       .where("notBefore", "<=", Timestamp.now())
       .limit(50)
       .get();
-    for (const job of jobs.docs) {
-      const data = job.data();
-      try {
-        await syncIdentity(
-          data.uid as string,
-          Array.isArray(data.aliasKeys)
-            ? data.aliasKeys.filter(
-                (key): key is string => typeof key === "string",
-              )
-            : [],
-        );
-        await job.ref.delete();
-      } catch (error) {
-        logger.error("Identity projection retry failed", {
-          jobId: job.id,
-          errorType: error instanceof Error ? error.name : "unknown",
-        });
-        // Organization deletion may remove this job after the scheduler has
-        // read its page. Do not recreate retry metadata for an already-purged
-        // identity job.
-        const currentJob = await job.ref.get();
-        if (!currentJob.exists) continue;
-        await currentJob.ref.update({
-          attempts: FieldValue.increment(1),
-          notBefore: Timestamp.fromMillis(Date.now() + 300_000),
-        });
-      }
+    const BATCH_SIZE = 10;
+    for (let i = 0; i < jobs.docs.length; i += BATCH_SIZE) {
+      const chunk = jobs.docs.slice(i, i + BATCH_SIZE);
+      await Promise.allSettled(
+        chunk.map(async (job) => {
+          const data = job.data();
+          try {
+            await syncIdentity(
+              data.uid as string,
+              Array.isArray(data.aliasKeys)
+                ? data.aliasKeys.filter(
+                    (key): key is string => typeof key === "string",
+                  )
+                : [],
+            );
+            await job.ref.delete();
+          } catch (error) {
+            logger.error("Identity projection retry failed", {
+              jobId: job.id,
+              errorType: error instanceof Error ? error.name : "unknown",
+            });
+            // Organization deletion may remove this job after the scheduler has
+            // read its page. Do not recreate retry metadata for an already-purged
+            // identity job.
+            const currentJob = await job.ref.get();
+            if (!currentJob.exists) return;
+            await currentJob.ref.update({
+              attempts: FieldValue.increment(1),
+              notBefore: Timestamp.fromMillis(Date.now() + 300_000),
+            });
+          }
+        }),
+      );
     }
   },
 );

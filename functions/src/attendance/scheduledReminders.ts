@@ -90,18 +90,37 @@ export async function deliverReminders(
   delivery: ReminderDelivery,
 ): Promise<number> {
   let sent = 0;
-  for (const reminder of reminders) {
-    try {
-      if (await delivery.checks.alreadyCheckedIn(reminder)) continue;
-      if (reminder.kind === "shiftStart" && (await delivery.checks.onLeave(reminder))) continue;
-      if (!(await delivery.ledger.claim(reminderKey(reminder)))) continue;
-      const message = reminder.kind === "shiftStart"
-        ? msg.shiftStarting(reminder.startAt)
-        : msg.overtimeStarting(reminder.startAt, reminder.endAt, reminder.requestId);
-      await delivery.notifier.notify(await delivery.recipients(reminder.employeeUid), message);
-      sent++;
-    } catch (error) {
-      logger.error("Scheduled reminder failed", { kind: reminder.kind, error: String(error) });
+  const BATCH_SIZE = 20;
+  for (let i = 0; i < reminders.length; i += BATCH_SIZE) {
+    const chunk = reminders.slice(i, i + BATCH_SIZE);
+    const eligible = await Promise.all(
+      chunk.map(async (reminder) => {
+        try {
+          const [checkedIn, onLeave] = await Promise.all([
+            delivery.checks.alreadyCheckedIn(reminder),
+            reminder.kind === "shiftStart" ? delivery.checks.onLeave(reminder) : Promise.resolve(false),
+          ]);
+          if (checkedIn || onLeave) return null;
+          if (!(await delivery.ledger.claim(reminderKey(reminder)))) return null;
+          const recipients = await delivery.recipients(reminder.employeeUid);
+          return { reminder, recipients };
+        } catch (error) {
+          logger.error("Scheduled reminder failed", { kind: reminder.kind, error: String(error) });
+          return null;
+        }
+      }),
+    );
+    for (const item of eligible) {
+      if (!item) continue;
+      try {
+        const message = item.reminder.kind === "shiftStart"
+          ? msg.shiftStarting(item.reminder.startAt)
+          : msg.overtimeStarting(item.reminder.startAt, item.reminder.endAt, item.reminder.requestId);
+        await delivery.notifier.notify(item.recipients, message);
+        sent++;
+      } catch (error) {
+        logger.error("Scheduled reminder failed", { kind: item.reminder.kind, error: String(error) });
+      }
     }
   }
   return sent;
@@ -162,20 +181,18 @@ async function loadScheduledEmployees(
   );
 
   const managerAttendance = new Map<string, boolean>();
-  const takesAttendance = async (organizationId: string, role: string): Promise<boolean> => {
-    if (role !== "branchManager") return true;
-    let enabled = managerAttendance.get(organizationId);
-    if (enabled === undefined) {
-      const settings = await firestore.collection("organization_settings").doc(organizationId).get();
-      enabled = settings.get("requireBranchManagerAttendance") === true;
-      managerAttendance.set(organizationId, enabled);
+  const managerOrgIds = [...new Set(rows.filter((r) => r.role === "branchManager").map((r) => r.organizationId))];
+  if (managerOrgIds.length > 0) {
+    const refs = managerOrgIds.map((id) => firestore.collection("organization_settings").doc(id));
+    const snaps = await firestore.getAll(...refs);
+    for (let i = 0; i < managerOrgIds.length; i++) {
+      managerAttendance.set(managerOrgIds[i], snaps[i].get("requireBranchManagerAttendance") === true);
     }
-    return enabled;
-  };
+  }
 
   const byUid = new Map<string, ScheduleSpan[]>();
   for (const row of rows) {
-    if (!(await takesAttendance(row.organizationId, row.role))) continue;
+    if (row.role === "branchManager" && managerAttendance.get(row.organizationId) !== true) continue;
     const spans = byUid.get(row.uid) ?? [];
     spans.push({
       effectiveFrom: row.effectiveFrom,
@@ -213,21 +230,27 @@ async function loadOvertimeStarts(db: SqlExecutor, now: Date): Promise<Scheduled
 function realChecks(db: SqlExecutor, firestore: Firestore): ReminderChecks {
   return {
     async alreadyCheckedIn(reminder) {
-      const open = await firestore.collection(SESSION_STATE).doc(reminder.employeeUid).get();
+      const earliest = reminder.startAt.getTime() - DEFAULT_ATTENDANCE_TIMING.earlyCheckInMinutes * MINUTE_MS;
+      const dates = [
+        ...new Set([
+          workDateString(reminder.startAt),
+          addDays(workDateString(reminder.startAt), -1),
+        ]),
+      ];
+      const [open, ...entrySnaps] = await Promise.all([
+        firestore.collection(SESSION_STATE).doc(reminder.employeeUid).get(),
+        ...dates.map((date) =>
+          firestore
+            .collection(ENTRIES)
+            .where("employeeId", "==", reminder.employeeUid)
+            .where("workDateString", "==", date)
+            .get(),
+        ),
+      ]);
       if (open.exists && typeof open.get("activeEntryId") === "string") return true;
       // A session already closed since the reminder's time (checked in early, or
       // came and went) counts too.
-      const earliest = reminder.startAt.getTime() - DEFAULT_ATTENDANCE_TIMING.earlyCheckInMinutes * MINUTE_MS;
-      const dates = new Set([
-        workDateString(reminder.startAt),
-        addDays(workDateString(reminder.startAt), -1),
-      ]);
-      for (const date of dates) {
-        const entries = await firestore
-          .collection(ENTRIES)
-          .where("employeeId", "==", reminder.employeeUid)
-          .where("workDateString", "==", date)
-          .get();
+      for (const entries of entrySnaps) {
         for (const entry of entries.docs) {
           const checkInAt = entry.get("checkInAt");
           if (checkInAt instanceof Timestamp && checkInAt.toMillis() >= earliest) return true;

@@ -7,6 +7,9 @@
  * business code.
  */
 export interface SqlExecutor {
+  /** True when bound to a single transaction client (must not run concurrent queries). */
+  readonly isTransaction?: boolean;
+
   /** Runs one statement and returns its rows (empty for statements without). */
   query<T = Record<string, unknown>>(
     sql: string,

@@ -61,11 +61,13 @@ class PlatformDashboardController extends ChangeNotifier
     notifyListeners();
 
     try {
-      final summaryResult = await repository.getPlatformDashboardSummary();
-      final orgsResult = await repository.getRecentOrganizations(
-        query: _recentQuery,
-        status: _recentStatus,
-      );
+      final (summaryResult, orgsResult) = await (
+        repository.getPlatformDashboardSummary(),
+        repository.getRecentOrganizations(
+          query: _recentQuery,
+          status: _recentStatus,
+        ),
+      ).wait;
       if (!_requests.isCurrent(token)) return;
 
       _summary = summaryResult;

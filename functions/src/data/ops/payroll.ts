@@ -177,16 +177,28 @@ export const payrollOps: OperationRegistry = {
     // history (allowance used earlier in the year, carry-forward), so the
     // ledger reads it up to the end of this month.
     const monthEnd = lastDayOf(month);
-    const [policy, leaveHistory, employment] = await Promise.all([
+    const [policy, leaveHistory, employment, attendance, settings] = await Promise.all([
       loadLeavePolicy(db, actor.organizationId!),
       loadLeaveHistory(db, actor.organizationId!, memberIds, monthEnd),
       loadEmploymentDates(members.map((member) => member.authUid)),
+      attendanceForScope(actor, members, monthStart, nextMonth),
+      getFirestore().collection("organization_settings").doc(actor.organizationId!).get(),
     ]);
-    const attendance = await attendanceForScope(actor, members, monthStart, nextMonth);
-    const settings = await getFirestore().collection("organization_settings")
-      .doc(actor.organizationId!).get();
     const basis = settings.get("payCalculationBasis") === "workdays" ? "workdays" : "hours";
     const overtimeEnabled = settings.get("overtimeEnabled") === true;
+
+    const schedulesByMember = new Map<string, ReturnType<typeof scheduleVersion>[]>();
+    for (const row of schedules) {
+      const list = schedulesByMember.get(row.memberId) ?? [];
+      list.push(scheduleVersion(row));
+      schedulesByMember.set(row.memberId, list);
+    }
+    const compensationsByMember = new Map<string, ReturnType<typeof compensationVersion>[]>();
+    for (const row of compensations) {
+      const list = compensationsByMember.get(row.memberId) ?? [];
+      list.push(compensationVersion(row));
+      compensationsByMember.set(row.memberId, list);
+    }
 
     const paySlips = members.map((member) => {
       const memberAttendance = attendance.get(member.authUid) ?? [];
@@ -198,8 +210,8 @@ export const payrollOps: OperationRegistry = {
         month,
         basis,
         overtimeEnabled,
-        schedules: schedules.filter((row) => row.memberId === member.id).map(scheduleVersion),
-        compensations: compensations.filter((row) => row.memberId === member.id).map(compensationVersion),
+        schedules: schedulesByMember.get(member.id) ?? [],
+        compensations: compensationsByMember.get(member.id) ?? [],
         attendance: memberAttendance,
         leaveDays,
         employmentStart: dates?.joiningDate,

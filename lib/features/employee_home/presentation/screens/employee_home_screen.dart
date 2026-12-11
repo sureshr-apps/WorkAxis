@@ -78,6 +78,7 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
           : access.copyWith(activeBranch: activeBranch),
       requestLocationPermission: requestLocationPermission,
     );
+    if (!mounted) return;
 
     final summary = homeController.summary;
     final hasOpenSession =
@@ -183,15 +184,19 @@ class _EmployeeHomeScreenState extends State<EmployeeHomeScreen> {
         final leftColumn = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            HeroAttendanceCard(
-              summary: summary,
-              isProcessing:
-                  controller.isActionProcessing || _isPreparingAttendanceAction,
-              processingAction: controller.processingAction,
-              onPrimaryAction: () => _handlePrimaryAction(controller),
-              onCheckOut: () =>
-                  _handlePrimaryAction(controller, checkOut: true),
-              checkoutNotice: controller.checkoutNotice,
+            ValueListenableBuilder<int>(
+              valueListenable: controller.clockTick,
+              builder: (context, _, _) => HeroAttendanceCard(
+                summary: controller.summary ?? summary,
+                isProcessing:
+                    controller.isActionProcessing ||
+                    _isPreparingAttendanceAction,
+                processingAction: controller.processingAction,
+                onPrimaryAction: () => _handlePrimaryAction(controller),
+                onCheckOut: () =>
+                    _handlePrimaryAction(controller, checkOut: true),
+                checkoutNotice: controller.checkoutNotice,
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             ListenableBuilder(

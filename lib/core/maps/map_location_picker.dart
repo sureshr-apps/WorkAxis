@@ -51,6 +51,8 @@ class MapLocationPicker extends StatefulWidget {
 }
 
 class _MapLocationPickerState extends State<MapLocationPicker> {
+  static final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
+      {Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer())};
   GoogleMapController? _mapController;
   bool _isLocating = false;
   bool _hasLocationPermission = false;
@@ -232,11 +234,7 @@ class _MapLocationPickerState extends State<MapLocationPicker> {
                     latLng.longitude,
                   ),
                   // Enable gesture recognition inside scrollable dialog
-                  gestureRecognizers: {
-                    Factory<OneSequenceGestureRecognizer>(
-                      () => EagerGestureRecognizer(),
-                    ),
-                  },
+                  gestureRecognizers: _gestureRecognizers,
                   scrollGesturesEnabled: true,
                   zoomGesturesEnabled: true,
                   rotateGesturesEnabled: true,

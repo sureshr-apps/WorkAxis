@@ -30,6 +30,8 @@ export class PgExecutor implements SqlExecutor {
 }
 
 class ClientExecutor implements SqlExecutor {
+  readonly isTransaction = true;
+
   constructor(private readonly client: PoolClient) {}
 
   async query<T = Record<string, unknown>>(

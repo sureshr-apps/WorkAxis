@@ -16,14 +16,15 @@ export async function consumeLoginLookupAttempt(clientIp: string | undefined): P
     const snap = await tx.get(ref);
     const now = Date.now();
     const start = (snap.get("windowStart") as Timestamp | undefined)?.toMillis() ?? 0;
+    const expireAt = Timestamp.fromMillis(now + windowMs * 2);
     if (!snap.exists || now - start >= windowMs) {
-      tx.set(ref, { windowStart: Timestamp.fromMillis(now), count: 1 });
+      tx.set(ref, { windowStart: Timestamp.fromMillis(now), count: 1, expireAt });
       return;
     }
     const count = (snap.get("count") as number) ?? 0;
     if (count >= RESOLVE_MAX_ATTEMPTS) {
       throw new HttpsError("resource-exhausted", "Too many attempts. Try again later.");
     }
-    tx.update(ref, { count: count + 1 });
+    tx.update(ref, { count: count + 1, expireAt });
   });
 }

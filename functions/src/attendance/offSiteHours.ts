@@ -234,11 +234,21 @@ export async function healOffSiteHours(db: SqlExecutor, firestore: Firestore): P
     [],
   );
   let healed = 0;
-  for (const { id } of pending) {
-    try {
-      if (await recordOffSiteHours(db, firestore, id)) healed++;
-    } catch (error) {
-      logger.error("Off-site hours entry failed", { assignmentId: id, error });
+  const BATCH_SIZE = 10;
+  for (let i = 0; i < pending.length; i += BATCH_SIZE) {
+    const chunk = pending.slice(i, i + BATCH_SIZE);
+    const results = await Promise.allSettled(
+      chunk.map(async ({ id }) => {
+        try {
+          return await recordOffSiteHours(db, firestore, id);
+        } catch (error) {
+          logger.error("Off-site hours entry failed", { assignmentId: id, error });
+          return false;
+        }
+      }),
+    );
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value) healed++;
     }
   }
   return healed;

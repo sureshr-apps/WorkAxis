@@ -20,7 +20,13 @@ export const resolveLoginIdentifier = onCall(callableOptions, (request) =>
   guarded(async () => {
     const bag = asBag(request.data);
     const identifier = reqString(bag, "identifier", 1, 120);
-    await consumeLoginLookupAttempt(request.rawRequest?.ip);
+    const forwardedFor = request.rawRequest?.headers?.["x-forwarded-for"];
+    const forwardedIp = typeof forwardedFor === "string"
+      ? forwardedFor.split(",")[0]?.trim()
+      : Array.isArray(forwardedFor)
+        ? forwardedFor[0]?.split(",")[0]?.trim()
+        : undefined;
+    await consumeLoginLookupAttempt(request.rawRequest?.ip || forwardedIp || undefined);
 
     const classified = classifyIdentifier(identifier);
     if (!classified) throw new HttpsError("unauthenticated", GENERIC_FAILURE);

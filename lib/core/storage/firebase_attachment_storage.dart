@@ -27,8 +27,13 @@ class FirebaseAttachmentStorage implements ScopedAttachmentStorage {
   final AttachmentImageCompressor _compressor;
 
   // Resolved lazily so mocks and tests never touch the Firebase singleton.
-  FirebaseStorage get _storage =>
+  late final FirebaseStorage _storage =
       _injected ?? FirebaseStorage.instanceFor(bucket: 'gs://$bucket');
+
+  static const int _maxCachedUrls = 300;
+  static const Duration _urlCacheTtl = Duration(minutes: 45);
+  final Map<String, ({String url, DateTime expiresAt})> _urlCache = {};
+  final Map<String, Future<String>> _inFlightUrls = {};
 
   @override
   Future<String> upload({
@@ -91,6 +96,46 @@ class FirebaseAttachmentStorage implements ScopedAttachmentStorage {
     if (AttachmentReference.isRemoteUrl(reference)) {
       return Future.value(reference);
     }
-    return _storage.ref(reference).getDownloadURL();
+    final now = DateTime.now();
+    final cached = _urlCache[reference];
+    if (cached != null && cached.expiresAt.isAfter(now)) {
+      // Refresh LRU insertion order.
+      _urlCache.remove(reference);
+      _urlCache[reference] = cached;
+      return Future.value(cached.url);
+    }
+    _urlCache.remove(reference);
+
+    final inFlight = _inFlightUrls[reference];
+    if (inFlight != null) return inFlight;
+
+    final future = _storage
+        .ref(reference)
+        .getDownloadURL()
+        .then(
+          (url) {
+            _inFlightUrls.remove(reference);
+            if (_urlCache.length >= _maxCachedUrls) {
+              _urlCache.remove(_urlCache.keys.first);
+            }
+            _urlCache[reference] = (
+              url: url,
+              expiresAt: DateTime.now().add(_urlCacheTtl),
+            );
+            return url;
+          },
+          onError: (Object error, StackTrace st) {
+            _inFlightUrls.remove(reference);
+            throw error;
+          },
+        );
+    _inFlightUrls[reference] = future;
+    return future;
+  }
+
+  /// Clears cached download URLs (e.g. on sign-out).
+  void clearUrlCache() {
+    _urlCache.clear();
+    _inFlightUrls.clear();
   }
 }

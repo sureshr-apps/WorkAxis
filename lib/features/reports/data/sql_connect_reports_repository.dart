@@ -96,9 +96,10 @@ class SqlConnectReportsRepository implements ReportsRepository {
           0,
           (sum, count) => sum + count,
         ),
+        returnValue: stats.valueByReason.values.fold(0.0, (sum, v) => sum + v),
         returnCountsCoverPeriod: true,
         branchMetrics: metrics,
-        returnCategories: _categories(stats.byReason),
+        returnCategories: _categories(stats.byReason, stats.valueByReason),
       );
     } catch (e, st) {
       throw mapBackendError(e, st);
@@ -106,11 +107,16 @@ class SqlConnectReportsRepository implements ReportsRepository {
   }
 
   /// Groups stored reasons into the known categories, largest first.
-  List<CategoryReturnMetric> _categories(Map<String, int> byReason) {
+  List<CategoryReturnMetric> _categories(
+    Map<String, int> byReason,
+    Map<String, double> valueByReason,
+  ) {
     final counts = <ReturnReason, int>{};
+    final values = <ReturnReason, double>{};
     byReason.forEach((raw, count) {
       final reason = ReturnReason.parse(raw);
       counts[reason] = (counts[reason] ?? 0) + count;
+      values[reason] = (values[reason] ?? 0) + (valueByReason[raw] ?? 0);
     });
     final total = counts.values.fold(0, (sum, c) => sum + c);
     if (total == 0) return const [];
@@ -122,6 +128,7 @@ class SqlConnectReportsRepository implements ReportsRepository {
           categoryName: e.key.label,
           count: e.value,
           percentage: e.value * 100 / total,
+          value: values[e.key] ?? 0,
         ),
     ];
   }

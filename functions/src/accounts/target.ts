@@ -33,15 +33,17 @@ export async function loadTarget(
 export async function refreshProjection(member: MemberRecord, revoke = false): Promise<void> {
   const status = effectiveStatus(member);
   await writeProfile(member);
-  await applyClaims(
-    member.authUid,
-    buildClaims({
-      role: member.role,
-      organizationId: member.organizationId,
-      branchIds: member.activeBranchIds,
-      status,
-    }),
-  );
-  await setSignInState(member.authUid, status);
+  await Promise.all([
+    applyClaims(
+      member.authUid,
+      buildClaims({
+        role: member.role,
+        organizationId: member.organizationId,
+        branchIds: member.activeBranchIds,
+        status,
+      }),
+    ),
+    setSignInState(member.authUid, status),
+  ]);
   if (revoke && status === "active") await getAuth().revokeRefreshTokens(member.authUid);
 }

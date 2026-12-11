@@ -45,11 +45,11 @@ class _BranchHomeScreenState extends State<BranchHomeScreen> {
     }
   }
 
-  void _load(String branchId, {bool forceRefresh = false}) {
+  Future<void> _load(String branchId, {bool forceRefresh = false}) {
     if (forceRefresh) _attendancePolicyRevision++;
     final access = context.read<AccessController>().accessContext;
-    if (access == null) return;
-    context.read<BranchDashboardController>().loadDashboard(
+    if (access == null) return Future.value();
+    return context.read<BranchDashboardController>().loadDashboard(
       access: access,
       branchId: branchId,
       forceRefresh: forceRefresh,
@@ -92,8 +92,7 @@ class _BranchHomeScreenState extends State<BranchHomeScreen> {
       backgroundColor: AppColors.surface,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () async =>
-              _load(activeBranch.branchId, forceRefresh: true),
+          onRefresh: () => _load(activeBranch.branchId, forceRefresh: true),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: ResponsivePageContent(

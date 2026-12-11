@@ -65,7 +65,7 @@ export const organizationsOps: OperationRegistry = {
     requirePlatform(actor);
     const organizations = await select(
       db,
-      `SELECT ${LIST_COLUMNS} FROM organization ORDER BY created_at DESC`,
+      `SELECT ${LIST_COLUMNS} FROM organization ORDER BY created_at DESC LIMIT 500`,
     );
     return { organizations };
   },
@@ -97,31 +97,35 @@ export const organizationsOps: OperationRegistry = {
   GetOrganizationStats: async ({ db, actor }, vars) => {
     const orgId = reqId(vars, "orgId");
     requireOrgAdminScope(actor, orgId);
-    const branchCount = await countRows(
-      db,
-      `SELECT count(*)::int AS "_count" FROM branch WHERE organization_id = $1`,
-      [orgId],
-    );
-    const memberCount = await countRows(
-      db,
-      `SELECT count(*)::int AS "_count" FROM organization_member WHERE organization_id = $1`,
-      [orgId],
-    );
+    const [branchCount, memberCount] = await Promise.all([
+      countRows(
+        db,
+        `SELECT count(*)::int AS "_count" FROM branch WHERE organization_id = $1`,
+        [orgId],
+      ),
+      countRows(
+        db,
+        `SELECT count(*)::int AS "_count" FROM organization_member WHERE organization_id = $1`,
+        [orgId],
+      ),
+    ]);
     return { branchCount, memberCount };
   },
 
   GetPlatformStats: async ({ db, actor }) => {
     requirePlatform(actor);
-    const organizationsByStatus = await groupRows(
-      db,
-      `SELECT status, count(*)::int AS "_count" FROM organization GROUP BY status ORDER BY status`,
-    );
-    // Platform Administrators only: the Platform Owner is not counted.
-    const platformAdminCount = await countRows(
-      db,
-      `SELECT count(*)::int AS "_count" FROM organization_member
-        WHERE role = 'platformAdmin'`,
-    );
+    const [organizationsByStatus, platformAdminCount] = await Promise.all([
+      groupRows(
+        db,
+        `SELECT status, count(*)::int AS "_count" FROM organization GROUP BY status ORDER BY status`,
+      ),
+      // Platform Administrators only: the Platform Owner is not counted.
+      countRows(
+        db,
+        `SELECT count(*)::int AS "_count" FROM organization_member
+          WHERE role = 'platformAdmin'`,
+      ),
+    ]);
     return { organizationsByStatus, platformAdminCount };
   },
 

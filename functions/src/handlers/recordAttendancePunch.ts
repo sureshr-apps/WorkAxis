@@ -106,50 +106,50 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     if (!branch || branch.status !== "active") throw notFound("Branch not found.");
     if (branch.organizationId !== actor.organizationId) throw denied();
 
-    if (kind === "checkIn") {
-      await assertNoActiveOffSiteShift(
-        await getDb(),
-        [actor.uid],
-        "Finish your off-site assignment before checking in.",
-      );
-    }
-
+    const db = await getDb();
     const settingsRef = firestore.collection("organization_settings").doc(branch.organizationId);
-    const timing = attendanceTiming((await settingsRef.get()).data());
+    const selfiePromise = selfiePath
+      ? validateSelfieObject(selfiePath, {
+          organizationId: branch.organizationId,
+          branchId,
+          employeeUid: actor.uid,
+        })
+      : Promise.resolve();
+
     // A check-in belongs to the shift it starts (a night shift keeps the day
     // it began); later punches keep the open session's shift date.
     let workDate: string;
     let shift: ResolvedShift | null = null;
     let checkInWindows: OvertimeWindow[] = [];
+    let timing = attendanceTiming(undefined);
+
     if (kind === "checkIn") {
-      const spans = await loadScheduleSpans(await getDb(), member.id, workDateString(now));
-      // Accepted overtime lets an employee check in again after checking out,
-      // and on a day off, and moves the end the session is reminded about.
-      checkInWindows = await loadWindowsForWorkDate(
-        await getDb(),
-        branch.organizationId,
-        actor.uid,
-        workDateString(now),
-      );
+      const todayStr = workDateString(now);
+      const [, settingsSnap, spans, loadedWindows] = await Promise.all([
+        assertNoActiveOffSiteShift(
+          db,
+          [actor.uid],
+          "Finish your off-site assignment before checking in.",
+        ),
+        settingsRef.get(),
+        loadScheduleSpans(db, member.id, todayStr),
+        loadWindowsForWorkDate(db, branch.organizationId, actor.uid, todayStr),
+        selfiePromise,
+      ]);
+      timing = attendanceTiming(settingsSnap.data());
+      checkInWindows = loadedWindows;
       try {
         shift = resolveShift(now, spans, timing.earlyCheckInMinutes);
       } catch (error) {
         if (!windowCovering(now, checkInWindows, timing.earlyCheckInMinutes)) throw error;
-        shift = { shiftDate: workDateString(now), window: null };
+        shift = { shiftDate: todayStr, window: null };
       }
       workDate = shift.shiftDate;
     } else {
       workDate = typeof initialState.get("workDateString") === "string"
         ? initialState.get("workDateString") as string
         : workDateString(now);
-    }
-
-    if (selfiePath) {
-      await validateSelfieObject(selfiePath, {
-        organizationId: branch.organizationId,
-        branchId,
-        employeeUid: actor.uid,
-      });
+      await selfiePromise;
     }
 
     const ref = activeEntryId ? entries.doc(activeEntryId) : null;
@@ -159,7 +159,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
     // Accepted overtime windows decide the overtime a check-out earns; they
     // are read here, like the schedule, because they live in SQL.
     const windows = kind === "checkOut"
-      ? await loadWindowsForWorkDate(await getDb(), branch.organizationId, actor.uid, workDate)
+      ? await loadWindowsForWorkDate(db, branch.organizationId, actor.uid, workDate)
       : [];
 
     await firestore.runTransaction(async (tx) => {

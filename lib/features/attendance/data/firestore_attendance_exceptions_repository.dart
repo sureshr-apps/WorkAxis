@@ -40,6 +40,7 @@ class FirestoreAttendanceExceptionsRepository
           .collection('attendance_entries')
           .where('employeeId', isEqualTo: uid)
           .where('checkoutStatus', whereIn: const ['missing', 'late'])
+          .orderBy('workDateString', descending: true)
           .limit(maxPerQuery)
           .get();
       final entries =

@@ -120,6 +120,20 @@ Map<String, int> groupedCounts(
   return out;
 }
 
+/// Reads a grouped aggregate's `_value` rows (an amount per key), summing rows
+/// that share a key. A row without `_value` counts as zero.
+Map<String, double> groupedValues(
+  List<Map<String, dynamic>> rows,
+  String keyField,
+) {
+  final out = <String, double>{};
+  for (final row in rows) {
+    final key = row.string(keyField);
+    out[key] = (out[key] ?? 0) + (row.optNumber('_value') ?? 0);
+  }
+  return out;
+}
+
 /// Sum of `_count` across [rows].
 int sumCounts(List<Map<String, dynamic>> rows) =>
     rows.fold(0, (sum, row) => sum + row.integer('_count'));
