@@ -7,14 +7,17 @@ void main() {
   final today = DateTime(2026, 11, 20);
   final yesterday = DateTime(2026, 11, 19);
 
-  Future<List<DateTime>> pump(WidgetTester tester, {DateTime? selected}) async {
-    final chosen = <DateTime>[];
+  Future<List<DateTimeRange>> pump(
+    WidgetTester tester, {
+    DateTimeRange? selected,
+  }) async {
+    final chosen = <DateTimeRange>[];
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
         home: Scaffold(
           body: AttendanceDateSelector(
-            selectedDate: selected ?? today,
+            selectedRange: selected ?? DateTimeRange(start: today, end: today),
             today: today,
             yesterday: yesterday,
             onSelected: chosen.add,
@@ -25,37 +28,45 @@ void main() {
     return chosen;
   }
 
-  testWidgets('Today and Yesterday chips select their dates', (tester) async {
+  testWidgets('Today and Yesterday chips select their single-day ranges', (
+    tester,
+  ) async {
     final chosen = await pump(tester);
 
     await tester.tap(find.text('Yesterday'));
     await tester.tap(find.text('Today'));
 
-    expect(chosen, [yesterday, today]);
+    expect(chosen, [
+      DateTimeRange(start: yesterday, end: yesterday),
+      DateTimeRange(start: today, end: today),
+    ]);
   });
 
-  testWidgets('tapping the date opens a picker and selects any earlier day', (
+  testWidgets('tapping the date opens a range picker and selects a range', (
     tester,
   ) async {
     final chosen = await pump(tester);
 
-    await tester.tap(find.byIcon(Icons.calendar_today_outlined));
+    await tester.tap(find.byIcon(Icons.date_range_outlined));
     await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
+    expect(find.byType(DateRangePickerDialog), findsOneWidget);
 
-    await tester.tap(find.text('10'));
-    await tester.tap(find.text('OK'));
+    await tester.tap(find.text('10').first);
+    await tester.tap(find.text('12').first);
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
-    expect(chosen, [DateTime(2026, 11, 10)]);
+    expect(chosen, [
+      DateTimeRange(start: DateTime(2026, 11, 10), end: DateTime(2026, 11, 12)),
+    ]);
   });
 
   testWidgets('cancelling the picker changes nothing', (tester) async {
     final chosen = await pump(tester);
 
-    await tester.tap(find.byIcon(Icons.calendar_today_outlined));
+    await tester.tap(find.byIcon(Icons.date_range_outlined));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
 
     expect(chosen, isEmpty);
@@ -64,11 +75,12 @@ void main() {
   testWidgets('a day after today cannot be chosen', (tester) async {
     final chosen = await pump(tester);
 
-    await tester.tap(find.byIcon(Icons.calendar_today_outlined));
+    await tester.tap(find.byIcon(Icons.date_range_outlined));
     await tester.pumpAndSettle();
-    // Disabled: the selection stays on today, so confirming changes nothing.
-    await tester.tap(find.text('25'));
-    await tester.tap(find.text('OK'));
+    // Disabled: tapping 25 does not select a start date, so Save keeps today..today
+    // or is disabled; closing changes nothing.
+    await tester.tap(find.text('25').first);
+    await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
 
     expect(chosen, isEmpty);

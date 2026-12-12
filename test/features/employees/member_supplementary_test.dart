@@ -193,7 +193,7 @@ void main() {
       // Nothing chosen yet: reported blank so the policy can reject it.
       expect(latest!.single.relationship, isEmpty);
 
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Spouse').last);
       await tester.pumpAndSettle();

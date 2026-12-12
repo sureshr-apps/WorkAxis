@@ -158,6 +158,16 @@ section 21c).
 - Pin changes: Flutter `3.47.0` and firebase-tools `15.22.3` are pinned in the
   workflows; update them deliberately.
 
+## Known flakes
+
+- **Publish Android closed test fails while configuring the Android SDK.** The
+  log shows `Error reading Zip content from a SeekableByteChannel` for the NDK
+  and `Process ... sdkmanager ... finished with non-zero exit value 1`, and
+  Gradle stops before compiling. It is a corrupted download on the runner, not a
+  code problem. Use Actions, the run, **Re-run failed jobs** once. This happened
+  on 11 December 2026 for `9d47df6`, and the retry passed. If it fails again at
+  the same step, read the log before retrying.
+
 ## Known first-run caveats
 
 - The Firestore rules tests (`test-rules/`) need the Firestore emulator and could

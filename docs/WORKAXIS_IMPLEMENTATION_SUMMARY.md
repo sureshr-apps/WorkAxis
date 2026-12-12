@@ -1,5 +1,7 @@
 # WorkAxis Implementation Summary & Status Report
 
+> **Superseded.** This report was written in the mock-first phase (October to mid-November 2026) and is kept as history. Its test counts and feature lists are out of date. The current state is in [project-handoff.md](project-handoff.md), the design rules are in [architecture.md](architecture.md), and the API and deployment contracts are in [backend-api.md](backend-api.md). The old root `HANDOFF.md` it mentions no longer exists.
+
 **Document Date:** November 15, 2026 (status refreshed; original October 18, 2026)  
 **Application:** WorkAxis Unified Enterprise Platform  
 **Target Form Factors:** Android Smartphone, Android Tablet, Responsive Web Browser  

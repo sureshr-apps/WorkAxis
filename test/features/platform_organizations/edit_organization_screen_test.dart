@@ -120,7 +120,7 @@ void main() {
       'not-an-email',
     );
     await tester.enterText(
-      find.widgetWithText(TextField, '+1 (555) 234-8900'),
+      find.widgetWithText(TextField, '(555) 234-8900'),
       '12',
     );
     final save = find.widgetWithText(AppButton, 'Save Changes');

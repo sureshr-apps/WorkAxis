@@ -50,8 +50,17 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
   void initState() {
     super.initState();
     _month = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final role = context.read<AccessController>().accessContext?.user.role;
+    if (role == UserRole.orgAdmin) {
+      _tab = _PayslipTab.summary;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
+
+  _PayslipTab _effectiveTab(UserRole? role) =>
+      (role == UserRole.orgAdmin && _tab == _PayslipTab.mine)
+      ? _PayslipTab.summary
+      : _tab;
 
   @override
   void didChangeDependencies() {
@@ -81,11 +90,12 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
         .read<BranchContextController>()
         .activeBranch
         ?.branchId;
-    if (_tab == _PayslipTab.employee && _selectedEmployeeId == null) {
+    final activeTab = _effectiveTab(access.user.role);
+    if (activeTab == _PayslipTab.employee && _selectedEmployeeId == null) {
       context.read<PayslipsController>().reset();
       return;
     }
-    final view = switch (_tab) {
+    final view = switch (activeTab) {
       _PayslipTab.mine => PayrollView.self,
       _PayslipTab.employee => PayrollView.employee,
       _PayslipTab.summary =>
@@ -116,7 +126,11 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
           : null,
       activeOnly: false,
     );
-    if (!mounted || selected == null || _tab != _PayslipTab.employee) return;
+    if (!mounted ||
+        selected == null ||
+        _effectiveTab(access.user.role) != _PayslipTab.employee) {
+      return;
+    }
     final branch = context
         .read<BranchContextController>()
         .activeBranch
@@ -153,12 +167,87 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
   }
 
   Future<void> _chooseMonth() async {
-    final picked = await showDatePicker(
+    final maxYear = DateTime.now().year + 2;
+    var pickerYear = _month.year.clamp(2015, maxYear);
+    var pickerMonth = _month.month;
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final picked = await showDialog<DateTime>(
       context: context,
-      initialDate: _month,
-      firstDate: DateTime(2015),
-      lastDate: DateTime.now().add(const Duration(days: 366 * 2)),
-      helpText: 'SELECT A DATE IN THE PAY PERIOD',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Select Month & Year'),
+          content: SizedBox(
+            width: 300,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.chevron_left),
+                      tooltip: 'Previous year',
+                      onPressed: pickerYear > 2015
+                          ? () => setDialogState(() => pickerYear--)
+                          : null,
+                    ),
+                    Text(
+                      '$pickerYear',
+                      style: AppTypography.titleMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.chevron_right),
+                      tooltip: 'Next year',
+                      onPressed: pickerYear < maxYear
+                          ? () => setDialogState(() => pickerYear++)
+                          : null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                GridView.count(
+                  shrinkWrap: true,
+                  crossAxisCount: 3,
+                  mainAxisSpacing: AppSpacing.xs,
+                  crossAxisSpacing: AppSpacing.xs,
+                  childAspectRatio: 2.2,
+                  children: [
+                    for (var m = 1; m <= 12; m++)
+                      ChoiceChip(
+                        label: Center(child: Text(monthNames[m - 1])),
+                        selected: pickerYear == _month.year && m == pickerMonth,
+                        onSelected: (_) =>
+                            Navigator.of(dialogContext)
+                                .pop(DateTime(pickerYear, m, 1)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
     );
     if (picked == null || !mounted) return;
     setState(() => _month = picked);
@@ -173,7 +262,8 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
     final role = access?.user.role;
     final hasEmployeeViews =
         role == UserRole.branchManager || role == UserRole.orgAdmin;
-    final isSummaryView = _tab == _PayslipTab.summary;
+    final activeTab = _effectiveTab(role);
+    final isSummaryView = activeTab == _PayslipTab.summary;
     final summary = payroll?.summary;
     var total = summary?.grossPay ?? 0.0;
     var payslipCount = summary?.availableCount ?? 0;
@@ -229,11 +319,12 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                       child: SegmentedButton<_PayslipTab>(
                         showSelectedIcon: false,
                         segments: [
-                          const ButtonSegment(
-                            value: _PayslipTab.mine,
-                            label: Text('My payslips'),
-                            icon: Icon(Icons.person_outline),
-                          ),
+                          if (role != UserRole.orgAdmin)
+                            const ButtonSegment(
+                              value: _PayslipTab.mine,
+                              label: Text('My payslips'),
+                              icon: Icon(Icons.person_outline),
+                            ),
                           const ButtonSegment(
                             value: _PayslipTab.employee,
                             label: Text('Employee payslip'),
@@ -246,17 +337,17 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                                   ? 'All branches'
                                   : 'Branch summary',
                             ),
-                            icon: Icon(Icons.summarize_outlined),
+                            icon: const Icon(Icons.summarize_outlined),
                           ),
                         ],
-                        selected: {_tab},
+                        selected: {activeTab},
                         onSelectionChanged: (selection) =>
                             _selectTab(selection.first),
                       ),
                     ),
                   ),
                 ],
-                if (_tab == _PayslipTab.employee) ...[
+                if (activeTab == _PayslipTab.employee) ...[
                   const SizedBox(height: AppSpacing.md),
                   Container(
                     padding: const EdgeInsets.all(AppSpacing.md),
@@ -311,7 +402,7 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                 if (controller.isLoading) ...[
                   const SizedBox(height: AppSpacing.xl),
                   const Center(child: CircularProgressIndicator()),
-                ] else if (_tab == _PayslipTab.employee &&
+                ] else if (activeTab == _PayslipTab.employee &&
                     _selectedEmployeeId == null) ...[
                   const SizedBox(height: AppSpacing.lg),
                   const _MessagePanel(

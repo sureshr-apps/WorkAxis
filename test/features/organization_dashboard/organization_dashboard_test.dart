@@ -75,10 +75,10 @@ void main() {
       expect(find.text('Switch Organization'), findsNothing);
       expect(find.text('Change Organization'), findsNothing);
 
-      // Verify KPI Concepts
-      expect(find.text('Present Today'), findsOneWidget);
+      // Verify the 5 KPI tiles are removed and main sections remain
+      expect(find.text('Present Today'), findsNothing);
       expect(find.text("Today's Attendance"), findsOneWidget);
-      expect(find.text('Total Staff'), findsOneWidget);
+      expect(find.text('Total Staff'), findsNothing);
       expect(find.text('Needs Attention'), findsOneWidget);
       expect(find.text('View all'), findsNothing);
 

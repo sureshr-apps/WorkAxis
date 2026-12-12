@@ -147,6 +147,18 @@ class _AssetsScreenState extends State<AssetsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: canEdit
+          ? FloatingActionButton(
+              onPressed: () => _openEditor(
+                access: access,
+                controller: controller,
+                activeBranchId: activeBranchId,
+              ),
+              tooltip: 'Add asset',
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
@@ -163,19 +175,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
                     eyebrow: 'Inventory',
                     title: 'Assets',
                     subtitle: _subtitle(role, activeBranch?.name),
-                    action: canEdit
-                        ? AppButton.responsive(
-                            text: 'Add asset',
-                            iconData: Icons.add,
-                            onPressed: () {
-                              _openEditor(
-                                access: access,
-                                controller: controller,
-                                activeBranchId: activeBranchId,
-                              );
-                            },
-                          )
-                        : null,
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   AppTextField.search(
@@ -481,14 +480,7 @@ class _EmptyAssets extends StatelessWidget {
               isFullWidth: false,
               onPressed: onClearSearch,
             )
-          : (canEdit
-                ? AppButton.primary(
-                    text: 'Add asset',
-                    iconData: Icons.add,
-                    isFullWidth: false,
-                    onPressed: onAdd,
-                  )
-                : null),
+          : null,
     ),
   );
 }

@@ -10,6 +10,7 @@ abstract interface class AttendanceRepository {
   Future<List<AttendanceEntry>> getAttendance({
     required UserAccessContext access,
     required DateTime date,
+    DateTime? endDate,
     String? activeBranchId,
     String? employeeId,
   });
@@ -33,6 +34,7 @@ abstract interface class ProgressiveAttendanceRepository {
   Stream<List<AttendanceEntry>> loadAttendancePages({
     required UserAccessContext access,
     required DateTime date,
+    DateTime? endDate,
     String? activeBranchId,
     String? employeeId,
   });

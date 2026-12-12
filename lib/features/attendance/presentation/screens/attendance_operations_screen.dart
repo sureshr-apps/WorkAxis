@@ -48,7 +48,7 @@ class _AttendanceOperationsScreenState
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  Future<void> _load({DateTime? date}) async {
+  Future<void> _load({DateTimeRange? dateRange}) async {
     final access = _access;
     if (access == null) return;
     await context.read<AttendanceController>().loadAttendance(
@@ -56,7 +56,7 @@ class _AttendanceOperationsScreenState
       activeBranchId: access.user.role == UserRole.branchManager
           ? _branchId
           : null,
-      date: date,
+      dateRange: dateRange,
     );
   }
 
@@ -174,10 +174,10 @@ class _AttendanceOperationsScreenState
         const SizedBox(height: AppSpacing.md),
         if (isEmployee) const MyAttendanceSummarySection(),
         AttendanceDateSelector(
-          selectedDate: controller.selectedDate,
+          selectedRange: controller.selectedRange,
           today: controller.today,
           yesterday: controller.yesterday,
-          onSelected: (date) => _load(date: date),
+          onSelected: (range) => _load(dateRange: range),
         ),
         if (!isEmployee) ...[
           const SizedBox(height: AppSpacing.md),

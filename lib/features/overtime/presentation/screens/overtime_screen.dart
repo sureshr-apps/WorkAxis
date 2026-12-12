@@ -180,6 +180,12 @@ class _OvertimeScreenState extends State<OvertimeScreen> {
         : null;
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => unawaited(_create(access)),
+        tooltip: isEmployee ? 'Ask for overtime' : 'Request overtime',
+        shape: const CircleBorder(),
+        child: const Icon(Icons.add),
+      ),
       body: SafeArea(
         child: ResponsiveSliverPage(
           onRefresh: () => _load(force: true),
@@ -196,13 +202,6 @@ class _OvertimeScreenState extends State<OvertimeScreen> {
                           '${branchName == null ? '' : ' at $branchName'}.'
                     : 'Request overtime and answer employees across your '
                           'organization.',
-                action: AppButton.responsive(
-                  text: isEmployee ? 'Ask for overtime' : 'Request overtime',
-                  iconData: Icons.add,
-                  // Not awaited: the dialog shows the request's progress, so the
-                  // button must not spin behind it.
-                  onPressed: () => unawaited(_create(access)),
-                ),
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),

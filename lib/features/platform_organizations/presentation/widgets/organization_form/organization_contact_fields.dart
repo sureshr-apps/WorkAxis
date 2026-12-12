@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/constants/app_breakpoints.dart';
+import 'package:workaxis/core/widgets/app_phone_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/platform_organizations/presentation/widgets/organization_form/organization_form_section_card.dart';
 import 'package:workaxis/features/platform_organizations/presentation/widgets/organization_form/organization_form_state.dart';
@@ -56,15 +57,12 @@ class OrganizationContactFields extends StatelessWidget {
               enableSuggestions: false,
               textCapitalization: TextCapitalization.none,
             ),
-            AppTextField(
+            AppPhoneField(
               controller: form.contactPhone,
               label: requiresContactDetails
                   ? 'Contact Phone Number *'
                   : 'Contact Phone Number',
-              hintText: '+91 98765 43210',
-              helperText: 'Include the country code',
               errorText: phoneError,
-              keyboardType: TextInputType.phone,
             ),
           ];
           if (constraints.maxWidth < AppBreakpoints.formSplit) {

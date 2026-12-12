@@ -43,11 +43,13 @@ class _FailingWritesRepository implements AttendanceRepository {
   Future<List<AttendanceEntry>> getAttendance({
     required UserAccessContext access,
     required DateTime date,
+    DateTime? endDate,
     String? activeBranchId,
     String? employeeId,
   }) => _delegate.getAttendance(
     access: access,
     date: date,
+    endDate: endDate,
     activeBranchId: activeBranchId,
     employeeId: employeeId,
   );

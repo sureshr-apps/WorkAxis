@@ -60,6 +60,7 @@ class FirestoreAttendanceRepository
   Future<List<AttendanceEntry>> getAttendance({
     required UserAccessContext access,
     required DateTime date,
+    DateTime? endDate,
     String? activeBranchId,
     String? employeeId,
   }) async {
@@ -67,6 +68,7 @@ class FirestoreAttendanceRepository
     await for (final page in loadAttendancePages(
       access: access,
       date: date,
+      endDate: endDate,
       activeBranchId: activeBranchId,
       employeeId: employeeId,
     )) {
@@ -83,24 +85,36 @@ class FirestoreAttendanceRepository
   Stream<List<AttendanceEntry>> loadAttendancePages({
     required UserAccessContext access,
     required DateTime date,
+    DateTime? endDate,
     String? activeBranchId,
     String? employeeId,
   }) async* {
     try {
-      final query = _scopedQuery(
-        access: access,
-        dayKey: BusinessTime.keyOfDate(date),
-        requestedBranchId: activeBranchId,
-        requestedEmployeeId: employeeId,
-      ).orderBy(FieldPath.documentId);
-      await for (final page in firestorePages(
-        query,
-        pageSize: maxEntriesPerQuery,
-      )) {
-        yield [
-          for (final doc in page)
-            AttendanceEntryMapper.fromData(doc.id, doc.data()),
-        ];
+      final start = DateTime(date.year, date.month, date.day);
+      final end = endDate == null
+          ? start
+          : DateTime(endDate.year, endDate.month, endDate.day);
+      final effectiveEnd = end.isBefore(start) ? start : end;
+      for (
+        var day = effectiveEnd;
+        !day.isBefore(start);
+        day = day.subtract(const Duration(days: 1))
+      ) {
+        final query = _scopedQuery(
+          access: access,
+          dayKey: BusinessTime.keyOfDate(day),
+          requestedBranchId: activeBranchId,
+          requestedEmployeeId: employeeId,
+        ).orderBy(FieldPath.documentId);
+        await for (final page in firestorePages(
+          query,
+          pageSize: maxEntriesPerQuery,
+        )) {
+          yield [
+            for (final doc in page)
+              AttendanceEntryMapper.fromData(doc.id, doc.data()),
+          ];
+        }
       }
     } catch (e, st) {
       throw mapBackendError(e, st);

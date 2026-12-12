@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
+import 'package:workaxis/core/widgets/app_phone_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
 import 'package:workaxis/features/leave_policy/presentation/widgets/leave_policy_section.dart';
@@ -198,6 +199,7 @@ class _OrganizationSettingsScreenState
       loadFallbackMessage: 'Could not load organization settings.',
       onRetry: _load,
       onSave: _saveSettings,
+      pinSaveToBottom: true,
       children: [
         SettingsSectionCard(
           icon: Icons.payments_outlined,
@@ -269,11 +271,10 @@ class _OrganizationSettingsScreenState
                   textCapitalization: TextCapitalization.none,
                   onChanged: (_) => _edited(),
                 ),
-                second: AppTextField(
+                second: AppPhoneField(
                   controller: _phoneController,
                   label: 'Emergency Support Phone',
                   errorText: errors[SettingsField.emergencyPhone],
-                  keyboardType: TextInputType.phone,
                   onChanged: (_) => _edited(),
                 ),
               ),

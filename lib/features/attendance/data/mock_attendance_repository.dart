@@ -135,6 +135,7 @@ class MockAttendanceRepository implements AttendanceRepository {
   Future<List<AttendanceEntry>> getAttendance({
     required UserAccessContext access,
     required DateTime date,
+    DateTime? endDate,
     String? activeBranchId,
     String? employeeId,
   }) async {
@@ -155,12 +156,21 @@ class MockAttendanceRepository implements AttendanceRepository {
     final scopedEmployee = access.user.role == UserRole.employee
         ? access.user.id
         : employeeId;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = endDate == null
+        ? start
+        : DateTime(endDate.year, endDate.month, endDate.day);
     return _entries.values
         .where((entry) {
           if (entry.organizationId != organizationId) {
             return false;
           }
-          if (!_sameDate(entry.workDate, date)) {
+          final day = DateTime(
+            entry.workDate.year,
+            entry.workDate.month,
+            entry.workDate.day,
+          );
+          if (day.isBefore(start) || day.isAfter(end)) {
             return false;
           }
           if (branchId != null && entry.branchId != branchId) {

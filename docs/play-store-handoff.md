@@ -2,6 +2,13 @@
 
 Status as of 22 November 2026. Written so the work can continue in a new chat.
 
+**Update, 12 December 2026.** The overall project state is in [project-handoff.md](project-handoff.md). What changed for Play since this was written:
+- Publishing is automated. Every Android app change pushed to `main` runs `play-store.yml` ("Publish Android closed test"), which picks the next patch version, builds a signed App Bundle and uploads it to the closed-testing track. Releases are tagged `play-v1.0.N`; the newest seen on 12 December was `play-v1.0.37`. See [ci-cd.md](ci-cd.md).
+- The `1.0.0+2` in `pubspec.yaml` is only the base. CI sets the real version name and uses the Unix time as the version code.
+- Items below that mention uploading a corrected bundle by hand are historical.
+- Not checked in this update: Google's review status, the tester count and the store listing in Play Console. Treat the "Pending" checklists as still to be confirmed there.
+- The app now includes returns with prices, extra employee documents and family details, a background location service, payroll and overtime, so the store description and data-safety answers should be rechecked against the current build.
+
 Sections: [Completed](#completed) · [Pending](#pending) · [Known gaps](#known-gaps-to-be-aware-of) · [Key facts](#key-facts) · [Where things are](#where-things-are) · [Next steps](#next-steps-in-order)
 
 ---

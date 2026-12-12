@@ -3,6 +3,7 @@ import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/core/widgets/app_button.dart';
+import 'package:workaxis/core/widgets/app_phone_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/employees/domain/models/family_member.dart';
 
@@ -236,13 +237,7 @@ class _FamilyCard extends StatelessWidget {
             onChanged: onRelationshipChanged,
           ),
           const SizedBox(height: AppSpacing.md),
-          AppTextField(
-            controller: row.phone,
-            label: 'Phone (optional)',
-            hintText: 'e.g. +91 98765 43210',
-            keyboardType: TextInputType.phone,
-            prefixIcon: const Icon(Icons.phone_outlined, size: 20),
-          ),
+          AppPhoneField(controller: row.phone, label: 'Phone (optional)'),
         ],
       ),
     );

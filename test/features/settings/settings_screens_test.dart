@@ -137,7 +137,7 @@ void main() {
       await pumpPlatformSettingsScreen(tester, width: 1200);
 
       expect(find.text('Platform Settings'), findsOneWidget);
-      expect(find.text('Platform Environment & Topology'), findsOneWidget);
+      expect(find.text('Platform Environment & Topology'), findsNothing);
       expect(find.text('Authentication & Session Policies'), findsOneWidget);
       expect(find.text('Maintenance Window'), findsOneWidget);
       expect(find.text('Save Changes'), findsOneWidget);

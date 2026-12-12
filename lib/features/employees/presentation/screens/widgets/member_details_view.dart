@@ -102,16 +102,42 @@ class MemberDetailsView extends StatelessWidget {
                 .replaceAllMapped(RegExp(r'.{4}'), (m) => '${m.group(0)} ')
                 .trim(),
           ),
-        if (member.aadhaarPhotoUrl != null &&
-            member.aadhaarPhotoUrl!.isNotEmpty)
-          const _Detail(
-            label: 'Aadhaar Card',
-            value: 'Attached Document Available',
-          ),
         if (member.address != null && member.address!.isNotEmpty)
           _Detail(label: 'Address', value: member.address!),
-        for (final document in member.documents)
-          _Detail(label: document.displayName, value: 'Attached document'),
+        if ((member.aadhaarPhotoUrl != null &&
+                member.aadhaarPhotoUrl!.isNotEmpty) ||
+            member.documents.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Documents',
+            style: AppTypography.labelLarge.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          if (member.aadhaarPhotoUrl != null &&
+              member.aadhaarPhotoUrl!.isNotEmpty)
+            _DocumentTile(
+              title: 'Aadhaar Card',
+              subtitle:
+                  member.aadhaarNumber != null &&
+                      member.aadhaarNumber!.isNotEmpty
+                  ? member.aadhaarNumber!
+                        .replaceAllMapped(
+                          RegExp(r'.{4}'),
+                          (m) => '${m.group(0)} ',
+                        )
+                        .trim()
+                  : 'Identity Document',
+              reference: member.aadhaarPhotoUrl!,
+            ),
+          for (final document in member.documents)
+            _DocumentTile(
+              title: document.displayName,
+              subtitle: document.type.label,
+              reference: document.url,
+            ),
+        ],
         for (final relative in member.familyMembers)
           _Detail(
             label: relative.relationship,
@@ -201,6 +227,78 @@ class _Detail extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DocumentTile extends StatelessWidget {
+  const _DocumentTile({
+    required this.title,
+    required this.subtitle,
+    required this.reference,
+  });
+
+  final String title;
+  final String subtitle;
+  final String reference;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        border: Border.all(color: AppColors.outlineSubtle),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        onTap: () =>
+            showAttachmentPreview(context, title: title, reference: reference),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                  color: AppColors.surfaceContainerLowest,
+                  border: Border.all(color: AppColors.outlineSubtle),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AttachmentImage(reference: reference, iconSize: 22),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: AppTypography.labelLarge.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.visibility_outlined,
+                size: 20,
+                color: AppColors.primary,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

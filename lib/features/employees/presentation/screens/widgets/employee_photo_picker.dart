@@ -51,8 +51,12 @@ class EmployeePhotoPicker extends StatelessWidget {
     );
   }
 
-  Future<void> _pickImage(BuildContext context, ImageSource source) async {
-    Navigator.of(context).pop();
+  Future<void> _pickImage(
+    BuildContext hostContext,
+    BuildContext sheetContext,
+    ImageSource source,
+  ) async {
+    Navigator.of(sheetContext).pop();
     try {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
@@ -61,12 +65,12 @@ class EmployeePhotoPicker extends StatelessWidget {
         maxHeight: 1200,
         imageQuality: 85,
       );
-      if (picked != null && context.mounted) {
+      if (picked != null && hostContext.mounted) {
         onImageChanged(picked.path);
       }
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
+      if (hostContext.mounted) {
+        ScaffoldMessenger.of(hostContext)
             .showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
       }
     }
@@ -105,13 +109,32 @@ class EmployeePhotoPicker extends StatelessWidget {
                 ),
               ),
               const Divider(height: 1),
+              if (imagePath != null && imagePath!.isNotEmpty)
+                ListTile(
+                  leading: const Icon(
+                    Icons.visibility_outlined,
+                    color: AppColors.primary,
+                  ),
+                  title: const Text('View Photo'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    if (context.mounted) {
+                      showAttachmentPreview(
+                        context,
+                        title: label,
+                        reference: imagePath!,
+                      );
+                    }
+                  },
+                ),
               ListTile(
                 leading: const Icon(
                   Icons.camera_alt_outlined,
                   color: AppColors.primary,
                 ),
                 title: const Text('Take Photo with Camera'),
-                onTap: () => _pickImage(sheetContext, ImageSource.camera),
+                onTap: () =>
+                    _pickImage(context, sheetContext, ImageSource.camera),
               ),
               ListTile(
                 leading: const Icon(
@@ -119,7 +142,8 @@ class EmployeePhotoPicker extends StatelessWidget {
                   color: AppColors.primary,
                 ),
                 title: const Text('Choose from Gallery'),
-                onTap: () => _pickImage(sheetContext, ImageSource.gallery),
+                onTap: () =>
+                    _pickImage(context, sheetContext, ImageSource.gallery),
               ),
               if (imagePath != null && imagePath!.isNotEmpty)
                 ListTile(
@@ -236,22 +260,32 @@ class EmployeePhotoPicker extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             children: [
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                  color: AppColors.surfaceContainerLow,
-                  border: Border.all(color: AppColors.outlineSubtle),
+              InkWell(
+                onTap: imagePath != null && imagePath!.isNotEmpty
+                    ? () => showAttachmentPreview(
+                        context,
+                        title: label,
+                        reference: imagePath!,
+                      )
+                    : null,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                child: Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                    color: AppColors.surfaceContainerLow,
+                    border: Border.all(color: AppColors.outlineSubtle),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: imagePath != null && imagePath!.isNotEmpty
+                      ? _buildImageWidget(imagePath!)
+                      : const Icon(
+                          Icons.badge_outlined,
+                          size: 30,
+                          color: AppColors.primary,
+                        ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: imagePath != null && imagePath!.isNotEmpty
-                    ? _buildImageWidget(imagePath!)
-                    : const Icon(
-                        Icons.badge_outlined,
-                        size: 30,
-                        color: AppColors.primary,
-                      ),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(

@@ -4,11 +4,11 @@ import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/core/formatting/date_time_formatters.dart';
 
-/// Today / Yesterday quick filters plus a date picker for any earlier day.
+/// Today / Yesterday quick filters plus a date-range picker.
 class AttendanceDateSelector extends StatelessWidget {
   const AttendanceDateSelector({
     super.key,
-    required this.selectedDate,
+    required this.selectedRange,
     required this.today,
     required this.yesterday,
     required this.onSelected,
@@ -17,41 +17,70 @@ class AttendanceDateSelector extends StatelessWidget {
   /// How far back the picker lets the user go.
   static const int maxLookbackDays = 366;
 
-  final DateTime selectedDate;
+  final DateTimeRange selectedRange;
   final DateTime today;
   final DateTime yesterday;
-  final ValueChanged<DateTime> onSelected;
+  final ValueChanged<DateTimeRange> onSelected;
 
   bool _same(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  Future<void> _pickDate(BuildContext context) async {
+  DateTimeRange _singleDay(DateTime d) {
+    final normalized = DateTime(d.year, d.month, d.day);
+    return DateTimeRange(start: normalized, end: normalized);
+  }
+
+  Future<void> _pickRange(BuildContext context) async {
     final last = DateTime(today.year, today.month, today.day);
-    final picked = await showDatePicker(
+    final first = last.subtract(const Duration(days: maxLookbackDays));
+    final clampedStart = selectedRange.start.isBefore(first)
+        ? first
+        : (selectedRange.start.isAfter(last) ? last : selectedRange.start);
+    final clampedEnd = selectedRange.end.isBefore(clampedStart)
+        ? clampedStart
+        : (selectedRange.end.isAfter(last) ? last : selectedRange.end);
+    final picked = await showDateRangePicker(
       context: context,
-      initialDate: selectedDate.isAfter(last) ? last : selectedDate,
-      firstDate: last.subtract(const Duration(days: maxLookbackDays)),
+      initialDateRange: DateTimeRange(start: clampedStart, end: clampedEnd),
+      firstDate: first,
       lastDate: last,
     );
-    if (picked != null && !_same(picked, selectedDate)) {
-      onSelected(DateTime(picked.year, picked.month, picked.day));
+    if (picked != null) {
+      onSelected(
+        DateTimeRange(
+          start: DateTime(
+            picked.start.year,
+            picked.start.month,
+            picked.start.day,
+          ),
+          end: DateTime(picked.end.year, picked.end.month, picked.end.day),
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isToday = _same(selectedDate, today);
-    final isYesterday = _same(selectedDate, yesterday);
+    final isSingleDay = _same(selectedRange.start, selectedRange.end);
+    final isToday = isSingleDay && _same(selectedRange.start, today);
+    final isYesterday = isSingleDay && _same(selectedRange.start, yesterday);
+    final rangeLabel = isSingleDay
+        ? AppFormatters.formatDate(selectedRange.start)
+        : '${AppFormatters.formatDate(selectedRange.start)} – ${AppFormatters.formatDate(selectedRange.end)}';
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _chip('Today', isToday, () => onSelected(today)),
-        _chip('Yesterday', isYesterday, () => onSelected(yesterday)),
+        _chip('Today', isToday, () => onSelected(_singleDay(today))),
+        _chip(
+          'Yesterday',
+          isYesterday,
+          () => onSelected(_singleDay(yesterday)),
+        ),
         Semantics(
           button: true,
-          label: 'Choose a date',
+          label: 'Choose a date range',
           child: Material(
             color: AppColors.surfaceContainerLow,
             shape: RoundedRectangleBorder(
@@ -64,7 +93,7 @@ class AttendanceDateSelector extends StatelessWidget {
             ),
             child: InkWell(
               borderRadius: AppSpacing.roundedSm,
-              onTap: () => _pickDate(context),
+              onTap: () => _pickRange(context),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 40),
                 padding: const EdgeInsets.symmetric(
@@ -75,13 +104,13 @@ class AttendanceDateSelector extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(
-                      Icons.calendar_today_outlined,
-                      size: 13,
+                      Icons.date_range_outlined,
+                      size: 15,
                       color: AppColors.onSurfaceVariant,
                     ),
                     const SizedBox(width: AppSpacing.xs),
                     Text(
-                      AppFormatters.formatDate(selectedDate),
+                      rangeLabel,
                       style: AppTypography.labelMedium.copyWith(
                         fontWeight: FontWeight.w600,
                       ),

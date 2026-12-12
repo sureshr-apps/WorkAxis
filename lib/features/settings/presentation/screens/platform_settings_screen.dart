@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:workaxis/app/config/backend_config.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
@@ -118,31 +117,6 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
       onRetry: _load,
       onSave: _saveSettings,
       children: [
-        SettingsSectionCard(
-          icon: Icons.dns_outlined,
-          title: 'Platform Environment & Topology',
-          subtitle: 'Active system tier, version build, and tenant isolation parameters',
-          child: Wrap(
-            spacing: AppSpacing.xl,
-            runSpacing: AppSpacing.md,
-            children: [
-              SettingsReadOnlyValue(
-                label: 'Persistence Architecture',
-                value: BackendConfig.isFirebase
-                    ? 'Firebase & PostgreSQL'
-                    : 'Mock First · Contract Ready',
-              ),
-              const SettingsReadOnlyValue(
-                label: 'Tenant Isolation',
-                value: 'Strict Scoped Authorization',
-              ),
-              const SettingsReadOnlyValue(
-                label: 'Audit System',
-                value: 'Active · Server Authoritative',
-              ),
-            ],
-          ),
-        ),
         SettingsSectionCard(
           icon: Icons.security_outlined,
           title: 'Authentication & Session Policies',

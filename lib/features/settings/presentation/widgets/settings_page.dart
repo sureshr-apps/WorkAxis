@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
+import 'package:workaxis/core/constants/app_breakpoints.dart';
 import 'package:workaxis/core/responsive/responsive_layout.dart';
 import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
@@ -28,6 +29,7 @@ class SettingsPage extends StatelessWidget {
     required this.onSave,
     required this.children,
     this.canSave = true,
+    this.pinSaveToBottom = false,
     this.notice,
   });
 
@@ -48,6 +50,7 @@ class SettingsPage extends StatelessWidget {
   /// Section cards, shown once the settings have loaded.
   final List<Widget> children;
   final bool canSave;
+  final bool pinSaveToBottom;
   final String? notice;
 
   @override
@@ -56,9 +59,49 @@ class SettingsPage extends StatelessWidget {
         status == SettingsLoadStatus.loading ||
         status == SettingsLoadStatus.initial;
     final hasLoadError = status == SettingsLoadStatus.error;
+    final saveButton = AppButton.responsive(
+      text: 'Save Changes',
+      iconData: Icons.check,
+      isLoading: controller.isSaving,
+      onPressed: hasLoaded && canSave ? onSave : null,
+    );
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      bottomNavigationBar: pinSaveToBottom
+          ? Container(
+              decoration: const BoxDecoration(
+                color: AppColors.surfaceContainerLowest,
+                border: Border(top: BorderSide(color: AppColors.outlineSubtle)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.isCompact
+                        ? AppSpacing.md
+                        : AppSpacing.xl,
+                    vertical: AppSpacing.md,
+                  ),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AppBreakpoints.maxPageWidth,
+                      ),
+                      child: Align(
+                        heightFactor: 1,
+                        alignment: context.isCompact
+                            ? Alignment.center
+                            : Alignment.centerRight,
+                        child: saveButton,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsivePageContent(
@@ -69,12 +112,7 @@ class SettingsPage extends StatelessWidget {
                   eyebrow: eyebrow,
                   title: title,
                   subtitle: subtitle,
-                  action: AppButton.responsive(
-                    text: 'Save Changes',
-                    iconData: Icons.check,
-                    isLoading: controller.isSaving,
-                    onPressed: hasLoaded && canSave ? onSave : null,
-                  ),
+                  action: pinSaveToBottom ? null : saveButton,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 if (notice != null) ...[

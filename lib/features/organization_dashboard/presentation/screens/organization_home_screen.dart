@@ -11,7 +11,6 @@ import 'package:workaxis/features/access/presentation/controllers/access_control
 import 'package:workaxis/features/organization_dashboard/domain/models/organization_dashboard_summary.dart';
 import 'package:workaxis/features/organization_dashboard/presentation/controllers/organization_dashboard_controller.dart';
 import 'package:workaxis/features/organization_dashboard/presentation/screens/widgets/attention_items_section.dart';
-import 'package:workaxis/features/organization_dashboard/presentation/screens/widgets/org_kpi_carousel.dart';
 import 'package:workaxis/shared/widgets/attendance_summary_card.dart';
 
 /// Home dashboard for Organization Admin role.
@@ -107,8 +106,6 @@ class _DashboardBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        OrgKpiCarousel(summary: summary),
-        const SizedBox(height: AppSpacing.xl),
         if (context.isCompact) ...[
           attendanceCard,
           const SizedBox(height: AppSpacing.lg),

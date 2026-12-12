@@ -207,9 +207,9 @@ void main() {
         );
         dataSource.saveBranch(newBranch);
 
-        // Open the member editor by clicking "Add Member"
-        expect(find.text('Add Member'), findsOneWidget);
-        await tester.tap(find.text('Add Member'));
+        // Open the member editor by tapping the floating "+" button
+        expect(find.byType(FloatingActionButton), findsOneWidget);
+        await tester.tap(find.byType(FloatingActionButton));
         await tester.pumpAndSettle();
 
         expect(find.byType(OrganizationMemberEditorScreen), findsOneWidget);

@@ -109,6 +109,14 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: canCreate && access != null && !needsBranch
+          ? FloatingActionButton(
+              onPressed: () => _openEditor(access),
+              tooltip: isAdmin ? 'Add Member' : 'Add Employee',
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: _load,
@@ -135,17 +143,6 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
                             subtitle: isAdmin
                                 ? 'Review account profiles and branch assignments.'
                                 : 'Manage employees assigned to the active branch.',
-                            action: canCreate
-                                ? AppButton.responsive(
-                                    text: isAdmin
-                                        ? 'Add Member'
-                                        : 'Add Employee',
-                                    iconData: Icons.person_add_alt_1,
-                                    onPressed: (access == null || needsBranch)
-                                        ? null
-                                        : () => _openEditor(access),
-                                  )
-                                : null,
                           ),
                           const SizedBox(height: AppSpacing.lg),
                           AppTextField.search(

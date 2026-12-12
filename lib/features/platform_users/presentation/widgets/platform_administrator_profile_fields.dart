@@ -3,6 +3,7 @@ import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/core/constants/app_breakpoints.dart';
+import 'package:workaxis/core/widgets/app_phone_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/core/widgets/access_panel.dart';
 
@@ -88,12 +89,10 @@ class PlatformAdministratorProfileFields extends StatelessWidget {
               ),
               SizedBox(
                 width: fieldWidth,
-                child: AppTextField(
+                child: AppPhoneField(
                   controller: phoneController,
                   label: 'Phone number *',
-                  hintText: 'e.g. +91 98765 43210',
                   errorText: phoneError,
-                  keyboardType: TextInputType.phone,
                   textInputAction: TextInputAction.done,
                 ),
               ),

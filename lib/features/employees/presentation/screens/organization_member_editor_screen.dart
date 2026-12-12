@@ -6,6 +6,7 @@ import 'package:workaxis/core/constants/app_breakpoints.dart';
 import 'package:workaxis/core/responsive/responsive_layout.dart';
 import 'package:workaxis/core/validation/login_email.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
+import 'package:workaxis/core/widgets/app_phone_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/core/widgets/error_banner.dart';
 import 'package:workaxis/core/widgets/form_action_row.dart';
@@ -357,43 +358,49 @@ class _OrganizationMemberEditorScreenState
         ),
         const SizedBox(height: AppSpacing.md),
 
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: feedback.anchor(
-                MemberField.username,
-                AppTextField(
-                  controller: _username,
-                  label: feedback.label(
-                    'Sign-in Username',
-                    MemberField.username,
-                  ),
-                  errorText: feedback.errorFor(MemberField.username),
-                  hintText: 'e.g. john.doe',
-                  enabled: !_editing,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  textCapitalization: TextCapitalization.none,
-                  prefixIcon: const Icon(Icons.alternate_email, size: 20),
-                ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final usernameField = feedback.anchor(
+              MemberField.username,
+              AppTextField(
+                controller: _username,
+                label: feedback.label('Sign-in Username', MemberField.username),
+                errorText: feedback.errorFor(MemberField.username),
+                hintText: 'e.g. john.doe',
+                enabled: !_editing,
+                autocorrect: false,
+                enableSuggestions: false,
+                textCapitalization: TextCapitalization.none,
+                prefixIcon: const Icon(Icons.alternate_email, size: 20),
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: feedback.anchor(
-                MemberField.phone,
-                AppTextField(
-                  controller: _phone,
-                  label: feedback.label('Mobile Number', MemberField.phone),
-                  errorText: feedback.errorFor(MemberField.phone),
-                  hintText: 'e.g. +91 98765 43210',
-                  keyboardType: TextInputType.phone,
-                  prefixIcon: const Icon(Icons.phone_outlined, size: 20),
-                ),
+            );
+            final phoneField = feedback.anchor(
+              MemberField.phone,
+              AppPhoneField(
+                controller: _phone,
+                label: feedback.label('Mobile Number', MemberField.phone),
+                errorText: feedback.errorFor(MemberField.phone),
               ),
-            ),
-          ],
+            );
+            if (constraints.maxWidth < AppBreakpoints.formSplit) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  usernameField,
+                  const SizedBox(height: AppSpacing.md),
+                  phoneField,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: usernameField),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: phoneField),
+              ],
+            );
+          },
         ),
         const SizedBox(height: AppSpacing.md),
 

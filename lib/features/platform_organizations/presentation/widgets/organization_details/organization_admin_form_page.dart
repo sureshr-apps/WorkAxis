@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
+import 'package:workaxis/core/widgets/app_phone_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/platform_organizations/domain/models/organization_admin_draft.dart';
 import 'package:workaxis/features/platform_organizations/domain/models/organization_admin_user.dart';
@@ -169,13 +170,11 @@ class _OrganizationAdminFormPageState extends State<OrganizationAdminFormPage> {
             textInputAction: TextInputAction.next,
           ),
           const SizedBox(height: AppSpacing.md),
-          AppTextField(
+          AppPhoneField(
             controller: _phone,
             label: 'Phone number (optional)',
-            hintText: '+91 98765 43210',
             errorText: _errors['phone'],
             enabled: !_isSaving,
-            keyboardType: TextInputType.phone,
             textInputAction: _isEditing
                 ? TextInputAction.done
                 : TextInputAction.next,

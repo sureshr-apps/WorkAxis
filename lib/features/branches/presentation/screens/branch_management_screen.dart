@@ -8,7 +8,6 @@ import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/constants/app_breakpoints.dart';
 import 'package:workaxis/core/responsive/responsive_sliver_page.dart';
-import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/core/widgets/empty_state.dart';
@@ -68,6 +67,14 @@ class _BranchManagementScreenState extends State<BranchManagementScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: access == null
+          ? null
+          : FloatingActionButton(
+              onPressed: () => _openEditor(),
+              tooltip: 'Add Branch',
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add),
+            ),
       body: SafeArea(
         child: ResponsiveSliverPage(
           onRefresh: () => _load(force: true),
@@ -76,16 +83,11 @@ class _BranchManagementScreenState extends State<BranchManagementScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppPageHeader(
+                  const AppPageHeader(
                     eyebrow: 'Organization Operations',
                     title: 'Branch Management',
                     subtitle:
                         'Configure locations, geofences, managers, and kiosks.',
-                    action: AppButton.responsive(
-                      text: 'Add Branch',
-                      iconData: Icons.add,
-                      onPressed: access == null ? null : () => _openEditor(),
-                    ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   BranchSummaryStrip(branches: controller.branches),

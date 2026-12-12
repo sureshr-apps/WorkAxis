@@ -137,7 +137,7 @@ void main() {
     await pumpScreen(tester, role: UserRole.employee, userId: 'user-emp-01');
     expect(find.text('No overtime requests'), findsOneWidget);
 
-    await tester.tap(find.text('Ask for overtime'));
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     // The reason is required before anything is sent.
     await tester.tap(inDialog('Send request'));
@@ -170,7 +170,7 @@ void main() {
   ) async {
     await pumpScreen(tester, role: UserRole.orgAdmin, userId: 'user-oa-01');
 
-    await tester.tap(find.text('Request overtime'));
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.descendant(

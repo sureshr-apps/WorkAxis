@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:workaxis/core/errors/user_message.dart';
 import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/state/request_generation.dart';
@@ -16,7 +16,7 @@ class AttendanceController extends ChangeNotifier
     implements SessionScoped {
   AttendanceController({required this.repository, Now now = systemNow})
     : _now = now,
-      _selectedDate = BusinessTime.today(now);
+      _selectedRange = _singleDayRange(BusinessTime.today(now));
 
   final AttendanceRepository repository;
   final Now _now;
@@ -27,7 +27,7 @@ class AttendanceController extends ChangeNotifier
   int _epoch = 0;
   String? _loadedScopeKey;
   List<AttendanceEntry> _entries = const [];
-  DateTime _selectedDate;
+  DateTimeRange _selectedRange;
   bool _isLoading = false;
   bool _isLoadingRemaining = false;
   bool _isSaving = false;
@@ -35,7 +35,14 @@ class AttendanceController extends ChangeNotifier
   String? _actionErrorMessage;
 
   List<AttendanceEntry> get entries => _entries;
-  DateTime get selectedDate => _selectedDate;
+  DateTimeRange get selectedRange => _selectedRange;
+  DateTime get selectedDate => _selectedRange.start;
+
+  static DateTimeRange _singleDayRange(DateTime day) {
+    final normalized = DateTime(day.year, day.month, day.day);
+    return DateTimeRange(start: normalized, end: normalized);
+  }
+
   bool get isLoading => _isLoading;
   bool get isLoadingRemaining => _isLoadingRemaining;
   bool get isSaving => _isSaving;
@@ -92,24 +99,46 @@ class AttendanceController extends ChangeNotifier
   /// Yesterday's business date according to the injected clock.
   DateTime get yesterday => today.subtract(const Duration(days: 1));
 
-  bool get isTodaySelected => _sameDate(_selectedDate, today);
-  bool get isYesterdaySelected => _sameDate(_selectedDate, yesterday);
+  bool get isTodaySelected =>
+      _sameDate(_selectedRange.start, today) &&
+      _sameDate(_selectedRange.end, today);
+  bool get isYesterdaySelected =>
+      _sameDate(_selectedRange.start, yesterday) &&
+      _sameDate(_selectedRange.end, yesterday);
 
   Future<void> loadAttendance({
     required UserAccessContext access,
     String? activeBranchId,
     DateTime? date,
+    DateTimeRange? dateRange,
   }) async {
     final token = _requests.next();
     final scopeKey =
         '${access.user.id}|${access.organization?.id ?? ''}|${activeBranchId ?? ''}';
-    final dateChanged = date != null && !_sameDate(_selectedDate, date);
+    final nextRange = dateRange != null
+        ? DateTimeRange(
+            start: DateTime(
+              dateRange.start.year,
+              dateRange.start.month,
+              dateRange.start.day,
+            ),
+            end: DateTime(
+              dateRange.end.year,
+              dateRange.end.month,
+              dateRange.end.day,
+            ),
+          )
+        : (date != null ? _singleDayRange(date) : null);
+    final dateChanged =
+        nextRange != null &&
+        (!_sameDate(_selectedRange.start, nextRange.start) ||
+            !_sameDate(_selectedRange.end, nextRange.end));
     final scopeChanged = _loadedScopeKey != scopeKey;
     if (dateChanged || scopeChanged) {
       _entries = const [];
     }
     _loadedScopeKey = scopeKey;
-    if (date != null) _selectedDate = date;
+    if (nextRange != null) _selectedRange = nextRange;
     _isLoading = true;
     _isLoadingRemaining = false;
     _errorMessage = null;
@@ -121,7 +150,8 @@ class AttendanceController extends ChangeNotifier
         await for (final page
             in (source as ProgressiveAttendanceRepository).loadAttendancePages(
               access: access,
-              date: _selectedDate,
+              date: _selectedRange.start,
+              endDate: _selectedRange.end,
               activeBranchId: activeBranchId,
             )) {
           if (!_requests.isCurrent(token)) return;
@@ -143,7 +173,8 @@ class AttendanceController extends ChangeNotifier
       } else {
         final result = await source.getAttendance(
           access: access,
-          date: _selectedDate,
+          date: _selectedRange.start,
+          endDate: _selectedRange.end,
           activeBranchId: activeBranchId,
         );
         if (!_requests.isCurrent(token)) return;
@@ -215,7 +246,13 @@ class AttendanceController extends ChangeNotifier
         request: request,
       );
       if (epoch != _epoch || isDisposed) return false;
-      if (_sameDate(_selectedDate, request.workDate)) {
+      final workDay = DateTime(
+        request.workDate.year,
+        request.workDate.month,
+        request.workDate.day,
+      );
+      if (!workDay.isBefore(_selectedRange.start) &&
+          !workDay.isAfter(_selectedRange.end)) {
         final map = {for (final e in _entries) e.id: e};
         for (final e in updatedEntries) {
           map[e.id] = e;
@@ -257,7 +294,7 @@ class AttendanceController extends ChangeNotifier
     _loadedScopeKey = null;
     _requests.invalidate();
     _entries = const [];
-    _selectedDate = BusinessTime.today(_now);
+    _selectedRange = _singleDayRange(BusinessTime.today(_now));
     _isLoading = false;
     _isLoadingRemaining = false;
     _isSaving = false;

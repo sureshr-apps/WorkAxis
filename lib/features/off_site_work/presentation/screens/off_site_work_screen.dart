@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:workaxis/app/routing/app_routes.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/responsive/responsive_sliver_page.dart';
-import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
 import 'package:workaxis/core/widgets/empty_state.dart';
 import 'package:workaxis/core/widgets/error_state.dart';
@@ -116,6 +115,14 @@ class _OffSiteWorkScreenState extends State<OffSiteWorkScreen> {
     final items = controller.items;
 
     return Scaffold(
+      floatingActionButton: isManager
+          ? FloatingActionButton(
+              onPressed: () => _assign(access),
+              tooltip: 'Assign work',
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: SafeArea(
         child: ResponsiveSliverPage(
           onRefresh: () => _load(force: true),
@@ -129,13 +136,6 @@ class _OffSiteWorkScreenState extends State<OffSiteWorkScreen> {
                     : role == UserRole.branchManager
                     ? 'Assign and follow branch work${branchName == null ? '' : ' for $branchName'}.'
                     : 'Assign work and review its milestones across your organization.',
-                action: isManager
-                    ? AppButton.responsive(
-                        text: 'Assign work',
-                        iconData: Icons.add,
-                        onPressed: () => _assign(access),
-                      )
-                    : null,
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
