@@ -77,7 +77,7 @@ void main() {
           .go(AppRoutes.employeeReturns);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Submit Return'));
+      await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
       expect(find.byType(SubmitReturnScreen), findsOneWidget);
 
