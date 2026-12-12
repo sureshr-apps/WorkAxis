@@ -207,8 +207,9 @@ async function checkMemberConflicts(
       db,
       `SELECT id FROM off_site_work_assignment
         WHERE organization_id = $1 AND employee_uid = $2
-          AND work_date = $3::date
-          AND status NOT IN ('cancelled')
+          AND status IN ('assigned', 'in_progress', 'arrived')
+          AND due_at IS NOT NULL
+          AND due_at >= $3::date AND due_at < ($3::date + interval '1 day')
         LIMIT 1`,
       [organizationId, member.uid, workDate],
     ),
