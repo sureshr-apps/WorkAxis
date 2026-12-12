@@ -274,6 +274,26 @@ class MockLeavesRepository implements LeavesRepository {
     _dataSource.delete(request.id);
   }
 
+  @override
+  Future<LeaveRequest> shortenApprovedLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+    required DateTime newEndDate,
+  }) async {
+    await Future<void>.delayed(delay);
+    _scope.assertCanShortenApproved(
+      access,
+      request,
+      activeBranchId: activeBranchId,
+      newEndDate: newEndDate,
+      today: _now(),
+    );
+    final updated = request.copyWith(endDate: _date(newEndDate));
+    _dataSource.save(updated);
+    return updated;
+  }
+
   /// Validates [draft] and returns its (active) leave type.
   LeaveTypeOption _validateDraft(LeaveRequestDraft draft) {
     final type = _dataSource.leaveType(draft.leaveTypeId)?.type;

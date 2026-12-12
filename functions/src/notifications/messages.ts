@@ -224,6 +224,16 @@ export const leaveSubmitted = (name?: string | null, from?: string, to?: string)
     : `${who(name)} requested leave.`,
 });
 
+export const leaveShortened = (
+  name: string | null | undefined,
+  newEndDate: string,
+): PushMessage => ({
+  type: "leaveShortened",
+  area: "leaves",
+  title: "Leave ended early",
+  body: `${who(name)}'s leave now ends on ${newEndDate}.`,
+});
+
 export const leaveDecided = (approved: boolean): PushMessage => ({
   type: "leaveDecided",
   area: "leaves",

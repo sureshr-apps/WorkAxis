@@ -406,6 +406,104 @@ export const leavesOps: OperationRegistry = {
       return { deletedId: id };
     });
   },
+
+  ShortenApprovedLeaveRequest: async ({ db, actor, notifier }: OperationContext, vars) => {
+    requireRole(actor, ["employee", "branchManager", "orgAdmin"]);
+    const id = reqId(vars, "id");
+    const newEndDate = dateOnly(vars, "newEndDate");
+    const organizationId = requireCustomerActor(actor);
+    const today = workDateString(new Date());
+
+    const updated = await db.transaction(async (tx) => {
+      const existing = await selectOne<{
+        status: string;
+        organizationId: string;
+        branchId: string;
+        applicantUid: string;
+        applicantName: string;
+        applicantRole: string;
+        startDate: string;
+        endDate: string;
+      }>(
+        tx,
+        `SELECT status,
+                organization_id AS "organizationId",
+                branch_id AS "branchId",
+                applicant_uid AS "applicantUid",
+                applicant_name AS "applicantName",
+                applicant_role AS "applicantRole",
+                to_char(start_date, 'YYYY-MM-DD') AS "startDate",
+                to_char(end_date, 'YYYY-MM-DD') AS "endDate"
+           FROM leave_request WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      if (!existing || existing.organizationId !== organizationId) {
+        throw denied("Leave request not found or access denied.");
+      }
+      if (existing.status !== "approved") {
+        throw precondition("Only approved leave requests can be shortened.");
+      }
+      if (existing.endDate < today) {
+        throw precondition("This leave has already ended.");
+      }
+      if (newEndDate < existing.startDate || newEndDate >= existing.endDate) {
+        throw invalid(
+          "New end date must be on or after the start date and before the current end date.",
+        );
+      }
+
+      const isSelf = existing.applicantUid === actor.uid;
+      if (actor.role === "employee" && !isSelf) {
+        throw denied("You can only shorten your own leave.");
+      }
+      if (actor.role === "branchManager") {
+        const activeBranchId = reqId(vars, "activeBranchId");
+        await requireAssignedActiveBranch(tx, actor, activeBranchId);
+        if (existing.branchId !== activeBranchId) {
+          throw denied("Switch to the leave branch to shorten this request.");
+        }
+        if (!isSelf && existing.applicantRole !== "employee") {
+          throw denied("Branch Managers can only update employee leave in their branch.");
+        }
+      }
+
+      await tx.query(
+        `UPDATE leave_request
+            SET end_date = $2::date, updated_at = now()
+          WHERE id = $1 AND status = 'approved'`,
+        [id, newEndDate],
+      );
+      const leaveRequest = await loadRequest(tx, id);
+      if (!leaveRequest) throw denied("Leave request could not be loaded.");
+      return {
+        leaveRequest,
+        isSelf,
+        branchId: existing.branchId,
+        applicantUid: existing.applicantUid,
+        applicantName: existing.applicantName,
+        applicantRole: existing.applicantRole,
+      };
+    });
+
+    if (updated.isSelf) {
+      await pushTo(
+        { db, notifier },
+        () =>
+          managersOf(db, organizationId, updated.branchId, {
+            adminsOnly: updated.applicantRole === "branchManager",
+            excludeUid: actor.uid,
+          }),
+        msg.leaveShortened(updated.applicantName, newEndDate),
+      );
+    } else {
+      await pushTo(
+        { db, notifier },
+        () => recipientFor(db, updated.applicantUid),
+        msg.leaveShortened(updated.applicantName, newEndDate),
+      );
+    }
+    return { leaveRequest: updated.leaveRequest };
+  },
 };
 
 function applicantName(result: { leaveRequest: unknown }): string | null {

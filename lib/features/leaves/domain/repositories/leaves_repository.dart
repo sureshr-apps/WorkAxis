@@ -76,4 +76,11 @@ abstract interface class LeavesRepository {
     String? activeBranchId,
     required LeaveRequest request,
   });
+
+  Future<LeaveRequest> shortenApprovedLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+    required DateTime newEndDate,
+  });
 }

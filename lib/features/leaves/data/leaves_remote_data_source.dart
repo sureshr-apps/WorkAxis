@@ -113,6 +113,19 @@ class LeavesRemoteDataSource {
     });
   }
 
+  Future<LeaveRequest> shortenApproved({
+    required String requestId,
+    String? activeBranchId,
+    required DateTime newEndDate,
+  }) async {
+    final data = await _gateway.call('ShortenApprovedLeaveRequest', {
+      'id': requestId,
+      'activeBranchId': ?activeBranchId,
+      'newEndDate': _dateOnly(newEndDate),
+    });
+    return _map(data.object('leaveRequest'));
+  }
+
   /// The organization's active leave types, in display order.
   Future<List<LeaveTypeOption>> listLeaveTypes() async {
     final data = await _gateway.call('ListLeaveTypes', const {});

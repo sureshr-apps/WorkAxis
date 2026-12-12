@@ -208,4 +208,72 @@ class LeaveScope {
       );
     }
   }
+
+  void assertCanShortenApproved(
+    UserAccessContext access,
+    LeaveRequest request, {
+    String? activeBranchId,
+    required DateTime newEndDate,
+    required DateTime today,
+  }) {
+    final organizationId = _requireOrganization(access);
+    if (request.organizationId != organizationId) {
+      throw const AccessDeniedException(
+        'Leave request belongs to another organization.',
+      );
+    }
+    final isSelf = request.applicantUid == access.user.id;
+    switch (access.user.role) {
+      case UserRole.employee:
+        if (!isSelf) {
+          throw const AccessDeniedException(
+            'You can only shorten your own leave.',
+          );
+        }
+      case UserRole.branchManager:
+        final branchId = activeBranchId ?? access.activeBranch?.branchId;
+        if (branchId != request.branchId) {
+          throw const BranchAuthorizationException(
+            'Switch to the request branch to shorten this leave.',
+          );
+        }
+        if (!isSelf && request.applicantRole != UserRole.employee) {
+          throw const AccessDeniedException(
+            'Branch Managers can only update employee leave in their branch.',
+          );
+        }
+      case UserRole.orgAdmin:
+        _assigned(access, request.branchId);
+      case UserRole.platformOwner:
+      case UserRole.platformAdmin:
+        throw const AccessDeniedException(
+          'Platform users do not manage customer leaves.',
+        );
+    }
+    if (request.status != LeaveStatus.approved) {
+      throw const AccessDeniedException(
+        'Only approved leave requests can be shortened.',
+      );
+    }
+    final start = DateTime(
+      request.startDate.year,
+      request.startDate.month,
+      request.startDate.day,
+    );
+    final end = DateTime(
+      request.endDate.year,
+      request.endDate.month,
+      request.endDate.day,
+    );
+    final nextEnd = DateTime(newEndDate.year, newEndDate.month, newEndDate.day);
+    final currentDay = DateTime(today.year, today.month, today.day);
+    if (end.isBefore(currentDay)) {
+      throw const AccessDeniedException('This leave has already ended.');
+    }
+    if (nextEnd.isBefore(start) || !nextEnd.isBefore(end)) {
+      throw const AccessDeniedException(
+        'New end date must be on or after start date and before current end date.',
+      );
+    }
+  }
 }

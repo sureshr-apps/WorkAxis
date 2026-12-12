@@ -283,6 +283,22 @@ class LeavesController extends ChangeNotifier
     }
   }
 
+  Future<bool> shortenApprovedLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+    required DateTime newEndDate,
+  }) => _save(
+    () => repository.shortenApprovedLeaveRequest(
+      access: access,
+      activeBranchId: activeBranchId,
+      request: request,
+      newEndDate: newEndDate,
+    ),
+    onSaved: (saved) => _applyChanged(request, saved),
+    fallback: 'The leave end date could not be updated.',
+  );
+
   LeaveStatusCounts _decrementCount(
     LeaveStatusCounts counts,
     LeaveStatus status,

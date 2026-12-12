@@ -270,4 +270,12 @@ class _PreviewRepository implements LeavesRepository {
     String? activeBranchId,
     required LeaveRequest request,
   }) => throw UnimplementedError();
+
+  @override
+  Future<LeaveRequest> shortenApprovedLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+    required DateTime newEndDate,
+  }) => throw UnimplementedError();
 }

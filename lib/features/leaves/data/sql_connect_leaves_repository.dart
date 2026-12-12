@@ -222,4 +222,31 @@ class SqlConnectLeavesRepository implements LeavesRepository {
       throw mapBackendError(e, st);
     }
   }
+
+  @override
+  Future<LeaveRequest> shortenApprovedLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+    required DateTime newEndDate,
+  }) async {
+    try {
+      _scope.assertCanShortenApproved(
+        access,
+        request,
+        activeBranchId: activeBranchId,
+        newEndDate: newEndDate,
+        today: DateTime.now(),
+      );
+      return await _remote.shortenApproved(
+        requestId: request.id,
+        activeBranchId: access.user.role == UserRole.branchManager
+            ? activeBranchId ?? access.activeBranch?.branchId
+            : null,
+        newEndDate: newEndDate,
+      );
+    } catch (e, st) {
+      throw mapBackendError(e, st);
+    }
+  }
 }

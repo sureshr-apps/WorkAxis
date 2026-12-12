@@ -184,6 +184,55 @@ class _LeavesScreenState extends State<LeavesScreen> {
       );
   }
 
+  Future<void> _shortenLeave(
+    UserAccessContext access,
+    LeaveRequest request,
+  ) async {
+    final start = DateTime(
+      request.startDate.year,
+      request.startDate.month,
+      request.startDate.day,
+    );
+    final lastSelectable = DateTime(
+      request.endDate.year,
+      request.endDate.month,
+      request.endDate.day,
+    ).subtract(const Duration(days: 1));
+    if (lastSelectable.isBefore(start)) return;
+    final today = BusinessTime.today(systemNow);
+    final initial = today.isAfter(start) && !today.isAfter(lastSelectable)
+        ? today
+        : lastSelectable;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: start,
+      lastDate: lastSelectable,
+      helpText: 'SELECT NEW LAST DAY OF LEAVE',
+    );
+    if (picked == null || !mounted) return;
+    final controller = context.read<LeavesController>();
+    final updated = await controller.shortenApprovedLeaveRequest(
+      access: access,
+      activeBranchId: _currentBranchId,
+      request: request,
+      newEndDate: picked,
+    );
+    if (!mounted) return;
+    final message = updated
+        ? 'Leave end date updated.'
+        : (controller.actionErrorMessage ??
+              'The leave end date could not be updated.');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: updated ? null : AppColors.statusUrgent,
+        ),
+      );
+  }
+
   Future<void> _review(
     UserAccessContext access,
     LeaveRequest request,
@@ -378,6 +427,26 @@ class _LeavesScreenState extends State<LeavesScreen> {
                           request.startDate.day,
                         ).isAfter(today) &&
                         (!isManager || request.branchId == _currentBranchId);
+                    final start = DateTime(
+                      request.startDate.year,
+                      request.startDate.month,
+                      request.startDate.day,
+                    );
+                    final end = DateTime(
+                      request.endDate.year,
+                      request.endDate.month,
+                      request.endDate.day,
+                    );
+                    final canShorten =
+                        request.status == LeaveStatus.approved &&
+                        end.isAfter(start) &&
+                        !end.isBefore(today) &&
+                        (isOwn ||
+                            role == UserRole.orgAdmin ||
+                            (isManager &&
+                                request.applicantRole == UserRole.employee &&
+                                request.branchId == _currentBranchId)) &&
+                        (!isManager || request.branchId == _currentBranchId);
                     final canReview =
                         request.status == LeaveStatus.pending &&
                         (role == UserRole.orgAdmin ||
@@ -387,6 +456,9 @@ class _LeavesScreenState extends State<LeavesScreen> {
                       request: request,
                       showApplicant: !isEmployee,
                       isSaving: controller.isSaving,
+                      onShorten: canShorten
+                          ? () => _shortenLeave(access, request)
+                          : null,
                       onDelete: ownFutureDeletable
                           ? () => _confirmDelete(access, request)
                           : null,
