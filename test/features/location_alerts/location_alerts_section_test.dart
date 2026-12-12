@@ -188,10 +188,7 @@ void main() {
         );
         // The same actions as outside alerts, including for an open gap.
         expect(inTile('loc-demo-gap-open', 'Authorize'), findsOneWidget);
-        expect(
-          inTile('loc-demo-gap-open', 'Confirm unauthorized'),
-          findsOneWidget,
-        );
+        expect(inTile('loc-demo-gap-open', 'Unauthorized'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });
@@ -262,10 +259,7 @@ void main() {
       expect(second.dx, first.dx);
       expect(second.dy, greaterThan(first.dy));
       expect(inTile('loc-demo-outside', 'Authorize'), findsOneWidget);
-      expect(
-        inTile('loc-demo-outside', 'Confirm unauthorized'),
-        findsOneWidget,
-      );
+      expect(inTile('loc-demo-outside', 'Unauthorized'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -325,7 +319,7 @@ void main() {
       var decided = 0;
       await pumpSection(tester, onDecided: () => decided++);
 
-      await tester.tap(inTile('loc-demo-off', 'Confirm unauthorized'));
+      await tester.tap(inTile('loc-demo-off', 'Unauthorized'));
       await tester.pumpAndSettle();
       expect(find.text('Confirm as unauthorized?'), findsOneWidget);
 
@@ -334,7 +328,7 @@ void main() {
       expect(decided, 0);
       expect(tileOf('loc-demo-off'), findsOneWidget);
 
-      await tester.tap(inTile('loc-demo-off', 'Confirm unauthorized'));
+      await tester.tap(inTile('loc-demo-off', 'Unauthorized'));
       await tester.pumpAndSettle();
       await tester.tap(inDialog('Confirm unauthorized'));
       await tester.pumpAndSettle();
@@ -372,10 +366,7 @@ void main() {
         findsOneWidget,
       );
       // An authorized period can be put back as unauthorized.
-      expect(
-        inTile('loc-demo-authorized', 'Mark unauthorized'),
-        findsOneWidget,
-      );
+      expect(inTile('loc-demo-authorized', 'Unauthorized'), findsOneWidget);
       expect(inTile('loc-demo-authorized', 'Authorize'), findsNothing);
     });
 
@@ -384,7 +375,7 @@ void main() {
     ) async {
       await pumpSection(tester, repository: _FailingReviewRepository());
 
-      await tester.tap(inTile('loc-demo-outside', 'Confirm unauthorized'));
+      await tester.tap(inTile('loc-demo-outside', 'Unauthorized'));
       await tester.pumpAndSettle();
       await tester.tap(inDialog('Confirm unauthorized'));
       await tester.pumpAndSettle();

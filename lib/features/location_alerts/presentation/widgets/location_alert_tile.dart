@@ -111,26 +111,25 @@ class LocationAlertTile extends StatelessWidget {
           ],
           if (alert.isPending || authorized) ...[
             const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              alignment: WrapAlignment.end,
+            Row(
               children: [
-                AppButton.outlined(
-                  text: authorized
-                      ? 'Mark unauthorized'
-                      : 'Confirm unauthorized',
-                  iconData: Icons.gpp_bad_outlined,
-                  isFullWidth: false,
-                  onPressed: onConfirmUnauthorized,
-                ),
-                if (alert.isPending)
-                  AppButton.secondary(
-                    text: 'Authorize',
-                    iconData: Icons.check,
-                    isFullWidth: false,
-                    onPressed: onAuthorize,
+                Expanded(
+                  child: AppButton.outlined(
+                    text: 'Unauthorized',
+                    iconData: Icons.gpp_bad_outlined,
+                    onPressed: onConfirmUnauthorized,
                   ),
+                ),
+                if (alert.isPending) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: AppButton.secondary(
+                      text: 'Authorize',
+                      iconData: Icons.check,
+                      onPressed: onAuthorize,
+                    ),
+                  ),
+                ],
               ],
             ),
           ],
