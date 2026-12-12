@@ -11,6 +11,8 @@ export interface ScheduleSpan {
   shiftHours: string;
   dailyWorkHours: number;
   weeklyDaysOff: readonly number[];
+  /** True for date-scoped overrides (e.g. approved shift swaps) that outrank base spans. */
+  isOverride?: boolean;
 }
 
 /** One scheduled shift: it belongs to [shiftDate] even when it ends the next day. */
@@ -51,7 +53,12 @@ export function parseShiftHours(value: string): { startMinutes: number; duration
 export function scheduleOn(versions: readonly ScheduleSpan[], date: string): ScheduleSpan | undefined {
   return versions
     .filter((v) => v.effectiveFrom <= date && (!v.effectiveTo || date < v.effectiveTo))
-    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+    .sort((a, b) => {
+      if ((a.isOverride ?? false) !== (b.isOverride ?? false)) {
+        return a.isOverride ? -1 : 1;
+      }
+      return b.effectiveFrom.localeCompare(a.effectiveFrom);
+    })[0];
 }
 
 /** The shift scheduled on [date], or null on a day off or without a schedule. */

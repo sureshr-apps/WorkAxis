@@ -5,6 +5,8 @@ class OrganizationSummary {
     required this.name,
     required this.code,
     this.logoUrl,
+    this.contactEmail,
+    this.contactPhone,
     this.isActive = true,
   });
 
@@ -14,6 +16,12 @@ class OrganizationSummary {
 
   /// Storage reference or URL for the organization's logo, when configured.
   final String? logoUrl;
+
+  /// Primary contact email set when the organization was created.
+  final String? contactEmail;
+
+  /// Primary contact phone set when the organization was created.
+  final String? contactPhone;
 
   /// False when the organization is suspended; its users are denied access.
   final bool isActive;

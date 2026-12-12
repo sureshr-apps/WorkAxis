@@ -14,6 +14,20 @@ enum PayCalculationBasis {
   );
 }
 
+enum LateCheckInPolicy {
+  ignore('ignore'),
+  markLate('markLate'),
+  block('block');
+
+  const LateCheckInPolicy(this.wireValue);
+  final String wireValue;
+
+  static LateCheckInPolicy fromWire(Object? value) => values.firstWhere(
+    (policy) => policy.wireValue == value,
+    orElse: () => ignore,
+  );
+}
+
 class OrganizationSettings {
   const OrganizationSettings({
     required this.geofenceRadiusMeters,
@@ -27,6 +41,9 @@ class OrganizationSettings {
     this.requireBranchManagerAttendance = false,
     this.payCalculationBasis = PayCalculationBasis.hours,
     this.overtimeEnabled = false,
+    this.allowShiftSwaps = false,
+    this.requireManagerApprovalForShiftSwaps = true,
+    this.lateCheckInPolicy = LateCheckInPolicy.ignore,
     this.earlyCheckInMinutes = 120,
     this.checkoutReminderMinutes = 30,
     this.overtimeReviewMinutes = 240,
@@ -52,6 +69,9 @@ class OrganizationSettings {
     requireBranchManagerAttendance: false,
     payCalculationBasis: PayCalculationBasis.hours,
     overtimeEnabled: false,
+    allowShiftSwaps: false,
+    requireManagerApprovalForShiftSwaps: true,
+    lateCheckInPolicy: LateCheckInPolicy.ignore,
     trackLocationDuringShift: false,
     locationWarningMinutes: 10,
     locationAlertMinutes: 15,
@@ -72,6 +92,9 @@ class OrganizationSettings {
   final bool requireBranchManagerAttendance;
   final PayCalculationBasis payCalculationBasis;
   final bool overtimeEnabled;
+  final bool allowShiftSwaps;
+  final bool requireManagerApprovalForShiftSwaps;
+  final LateCheckInPolicy lateCheckInPolicy;
 
   /// How long before a shift starts a check-in still counts toward it.
   final int earlyCheckInMinutes;
@@ -116,6 +139,9 @@ class OrganizationSettings {
     bool? requireBranchManagerAttendance,
     PayCalculationBasis? payCalculationBasis,
     bool? overtimeEnabled,
+    bool? allowShiftSwaps,
+    bool? requireManagerApprovalForShiftSwaps,
+    LateCheckInPolicy? lateCheckInPolicy,
     int? earlyCheckInMinutes,
     int? checkoutReminderMinutes,
     int? overtimeReviewMinutes,
@@ -142,6 +168,11 @@ class OrganizationSettings {
         requireBranchManagerAttendance ?? this.requireBranchManagerAttendance,
     payCalculationBasis: payCalculationBasis ?? this.payCalculationBasis,
     overtimeEnabled: overtimeEnabled ?? this.overtimeEnabled,
+    allowShiftSwaps: allowShiftSwaps ?? this.allowShiftSwaps,
+    requireManagerApprovalForShiftSwaps:
+        requireManagerApprovalForShiftSwaps ??
+        this.requireManagerApprovalForShiftSwaps,
+    lateCheckInPolicy: lateCheckInPolicy ?? this.lateCheckInPolicy,
     earlyCheckInMinutes: earlyCheckInMinutes ?? this.earlyCheckInMinutes,
     checkoutReminderMinutes:
         checkoutReminderMinutes ?? this.checkoutReminderMinutes,
@@ -173,6 +204,10 @@ class OrganizationSettings {
       other.requireBranchManagerAttendance == requireBranchManagerAttendance &&
       other.payCalculationBasis == payCalculationBasis &&
       other.overtimeEnabled == overtimeEnabled &&
+      other.allowShiftSwaps == allowShiftSwaps &&
+      other.requireManagerApprovalForShiftSwaps ==
+          requireManagerApprovalForShiftSwaps &&
+      other.lateCheckInPolicy == lateCheckInPolicy &&
       other.earlyCheckInMinutes == earlyCheckInMinutes &&
       other.checkoutReminderMinutes == checkoutReminderMinutes &&
       other.overtimeReviewMinutes == overtimeReviewMinutes &&
@@ -198,6 +233,9 @@ class OrganizationSettings {
     requireBranchManagerAttendance,
     payCalculationBasis,
     overtimeEnabled,
+    allowShiftSwaps,
+    requireManagerApprovalForShiftSwaps,
+    lateCheckInPolicy,
     earlyCheckInMinutes,
     checkoutReminderMinutes,
     overtimeReviewMinutes,

@@ -44,8 +44,8 @@ class ShiftSessionSettingsSection extends StatelessWidget {
             label: 'Early Check-in Window (Minutes)',
             error: errors[SettingsField.earlyCheckIn],
             helper:
-                'How long before a shift starts a check-in still counts '
-                'toward it. 0–${SettingsValidators.maxEarlyCheckInMinutes} min.',
+                'How early before a shift starts an employee can check in. '
+                '0–${SettingsValidators.maxEarlyCheckInMinutes} min.',
             onChanged: onChanged,
           ),
           second: _TimingField(

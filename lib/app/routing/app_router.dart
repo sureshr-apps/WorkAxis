@@ -51,6 +51,7 @@ import 'package:workaxis/features/leaves/presentation/screens/leaves_screen.dart
 import 'package:workaxis/features/off_site_work/presentation/screens/off_site_work_details_screen.dart';
 import 'package:workaxis/features/off_site_work/presentation/screens/off_site_work_screen.dart';
 import 'package:workaxis/features/overtime/presentation/screens/overtime_screen.dart';
+import 'package:workaxis/features/shift_swaps/presentation/screens/shift_swaps_screen.dart';
 import 'package:workaxis/features/settings/presentation/screens/organization_settings_screen.dart';
 import 'package:workaxis/features/settings/presentation/screens/platform_settings_screen.dart';
 
@@ -373,6 +374,10 @@ GoRouter createAppRouter({
             builder: (context, state) => const OvertimeScreen(),
           ),
           GoRoute(
+            path: AppRoutes.orgAdminShiftSwaps,
+            builder: (context, state) => const ShiftSwapsScreen(),
+          ),
+          GoRoute(
             path: AppRoutes.orgAdminSettings,
             builder: (context, state) => const OrganizationSettingsScreen(),
           ),
@@ -513,6 +518,10 @@ GoRouter createAppRouter({
             path: AppRoutes.branchManagerOvertime,
             builder: (context, state) => const OvertimeScreen(),
           ),
+          GoRoute(
+            path: AppRoutes.branchManagerShiftSwaps,
+            builder: (context, state) => const ShiftSwapsScreen(),
+          ),
         ],
       ),
 
@@ -568,6 +577,10 @@ GoRouter createAppRouter({
           GoRoute(
             path: AppRoutes.employeeOvertime,
             builder: (context, state) => const OvertimeScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.employeeShiftSwaps,
+            builder: (context, state) => const ShiftSwapsScreen(),
           ),
           GoRoute(
             path: AppRoutes.employeeReturns,

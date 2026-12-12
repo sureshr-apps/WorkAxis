@@ -14,7 +14,8 @@ export type PushArea =
   | "leaves"
   | "returns"
   | "offSiteWork"
-  | "overtime";
+  | "overtime"
+  | "shiftSwaps";
 
 export interface PushMessage {
   /** Machine-readable kind, sent as `data.type`. */
@@ -47,6 +48,10 @@ export function routeFor(area: PushArea, role: PushRole, id?: string): string {
       return role === "orgAdmin"
         ? "/organization/overtime"
         : role === "branchManager" ? "/branch-manager/overtime" : "/employee/overtime";
+    case "shiftSwaps":
+      return role === "orgAdmin"
+        ? "/organization/shift-swaps"
+        : role === "branchManager" ? "/branch-manager/shift-swaps" : "/employee/shift-swaps";
     case "offSiteWork": {
       const base = role === "orgAdmin"
         ? "/organization/off-site-work"
@@ -265,4 +270,79 @@ export const offSiteFinished = (
   body: completed
     ? `${who(name)} completed "${title}".`
     : `${who(name)} could not complete "${title}".`,
+});
+
+// ------------------------------------------------------------------ shift swaps
+
+export const shiftSwapRequested = (
+  requesterName: string | null | undefined,
+  workDate: string,
+  requesterShiftHours: string,
+  peerShiftHours: string,
+  id: string,
+): PushMessage => ({
+  type: "shiftSwapRequested",
+  area: "shiftSwaps",
+  id,
+  title: "Shift swap request",
+  body: `${who(requesterName)} wants to swap shifts with you on ${workDate} (${requesterShiftHours} ↔ ${peerShiftHours}).`,
+});
+
+export const shiftSwapPeerDeclined = (
+  peerName: string | null | undefined,
+  workDate: string,
+  id: string,
+): PushMessage => ({
+  type: "shiftSwapPeerDeclined",
+  area: "shiftSwaps",
+  id,
+  title: "Shift swap declined",
+  body: `${who(peerName)} declined your shift swap request for ${workDate}.`,
+});
+
+export const shiftSwapAwaitingManager = (
+  requesterName: string | null | undefined,
+  peerName: string | null | undefined,
+  workDate: string,
+  id: string,
+): PushMessage => ({
+  type: "shiftSwapAwaitingManager",
+  area: "shiftSwaps",
+  id,
+  title: "Shift swap awaiting approval",
+  body: `${who(requesterName)} and ${who(peerName)} agreed to swap shifts on ${workDate}.`,
+});
+
+export const shiftSwapApproved = (
+  workDate: string,
+  id: string,
+): PushMessage => ({
+  type: "shiftSwapApproved",
+  area: "shiftSwaps",
+  id,
+  title: "Shift swap approved",
+  body: `Your shift swap for ${workDate} is approved.`,
+});
+
+export const shiftSwapRejectedByManager = (
+  workDate: string,
+  id: string,
+): PushMessage => ({
+  type: "shiftSwapRejectedByManager",
+  area: "shiftSwaps",
+  id,
+  title: "Shift swap not approved",
+  body: `Your shift swap request for ${workDate} was not approved.`,
+});
+
+export const shiftSwapCancelled = (
+  requesterName: string | null | undefined,
+  workDate: string,
+  id: string,
+): PushMessage => ({
+  type: "shiftSwapCancelled",
+  area: "shiftSwaps",
+  id,
+  title: "Shift swap cancelled",
+  body: `${who(requesterName)} cancelled the shift swap request for ${workDate}.`,
 });

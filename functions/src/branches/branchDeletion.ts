@@ -28,7 +28,7 @@ export async function branchDeletionBlocker(
   attendanceHistory: (branchId: string) => Promise<boolean> = hasAttendanceHistory,
 ): Promise<string | null> {
   const db = await getDb();
-  const [[assignments], [returns], [leaves], [offSiteWork], [overtime], hasAttendance] = await Promise.all([
+  const [[assignments], [returns], [leaves], [offSiteWork], [overtime], [shiftSwaps], hasAttendance] = await Promise.all([
     db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM user_branch_assignment WHERE branch_id = $1`,
       [branchId],
@@ -49,10 +49,16 @@ export async function branchDeletionBlocker(
       `SELECT count(*)::int AS n FROM overtime_request WHERE branch_id = $1`,
       [branchId],
     ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM shift_swap_request
+        WHERE requester_branch_id = $1 OR peer_branch_id = $1`,
+      [branchId],
+    ),
     attendanceHistory(branchId),
   ]);
   if (
     (overtime?.n ?? 0) > 0 ||
+    (shiftSwaps?.n ?? 0) > 0 ||
     (assignments?.n ?? 0) > 0 ||
     (returns?.n ?? 0) > 0 ||
     (leaves?.n ?? 0) > 0 ||

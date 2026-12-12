@@ -94,6 +94,10 @@ import 'package:workaxis/features/off_site_work/domain/repositories/off_site_wor
 import 'package:workaxis/features/overtime/data/mock_overtime_repository.dart';
 import 'package:workaxis/features/overtime/data/sql_connect_overtime_repository.dart';
 import 'package:workaxis/features/overtime/domain/repositories/overtime_repository.dart';
+import 'package:workaxis/features/shift_swaps/data/mock_shift_swap_repository.dart';
+import 'package:workaxis/features/shift_swaps/data/shift_swap_remote_data_source.dart';
+import 'package:workaxis/features/shift_swaps/data/sql_connect_shift_swap_repository.dart';
+import 'package:workaxis/features/shift_swaps/domain/repositories/shift_swap_repository.dart';
 import 'package:workaxis/features/settings/data/firestore_settings_repository.dart';
 import 'package:workaxis/features/settings/data/mock_settings_repository.dart';
 import 'package:workaxis/features/settings/domain/repositories/settings_repository.dart';
@@ -130,6 +134,7 @@ class BackendRepositories {
     required this.leavePolicyRepository,
     required this.offSiteWorkRepository,
     required this.overtimeRepository,
+    required this.shiftSwapRepository,
     required this.reportsRepository,
     required this.payrollRepository,
     required this.employeeWorkforceRepository,
@@ -160,6 +165,7 @@ class BackendRepositories {
   final LeavePolicyRepository leavePolicyRepository;
   final OffSiteWorkRepository offSiteWorkRepository;
   final OvertimeRepository overtimeRepository;
+  final ShiftSwapRepository shiftSwapRepository;
   final ReportsRepository reportsRepository;
   final PayrollRepository payrollRepository;
   final EmployeeWorkforceRepository employeeWorkforceRepository;
@@ -306,6 +312,9 @@ class BackendFactory {
           locationProvider: resolvedLocationProvider,
         ),
         overtimeRepository: SqlConnectOvertimeRepository(gateway: data),
+        shiftSwapRepository: SqlConnectShiftSwapRepository(
+          ShiftSwapRemoteDataSource(data),
+        ),
         reportsRepository: SqlConnectReportsRepository(gateway: data),
         payrollRepository: SqlConnectPayrollRepository(gateway: data),
         employeeWorkforceRepository: workforceRepository,
@@ -434,6 +443,7 @@ class BackendFactory {
         now: now,
         delay: delay ?? const Duration(milliseconds: 120),
       ),
+      shiftSwapRepository: MockShiftSwapRepository(),
       reportsRepository: delay == null
           ? MockReportsRepository()
           : MockReportsRepository(delay: delay),

@@ -12,6 +12,7 @@ export interface MemberHistory {
   leaveRequestCount?: number;
   offSiteWorkCount?: number;
   overtimeRequestCount?: number;
+  shiftSwapRequestCount?: number;
 }
 
 /** Why the account cannot be deleted, or null when no history refers to it. Pure. */
@@ -20,6 +21,7 @@ export function memberDeletionBlocker(history: MemberHistory): string | null {
     (history.leaveRequestCount ?? 0) > 0 ||
     (history.offSiteWorkCount ?? 0) > 0 ||
     (history.overtimeRequestCount ?? 0) > 0 ||
+    (history.shiftSwapRequestCount ?? 0) > 0 ||
     history.hasAttendance
     ? MEMBER_HAS_HISTORY_MESSAGE
     : null;
@@ -29,7 +31,7 @@ export function memberDeletionBlocker(history: MemberHistory): string | null {
 export async function loadMemberHistory(authUid: string): Promise<MemberHistory> {
   const db = await getDb();
   const firestore = getFirestore();
-  const [[returns], [leaves], [offSiteWork], [overtime], entries] = await Promise.all([
+  const [[returns], [leaves], [offSiteWork], [overtime], [shiftSwaps], entries] = await Promise.all([
     db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM return_record WHERE employee_uid = $1`,
       [authUid],
@@ -47,6 +49,11 @@ export async function loadMemberHistory(authUid: string): Promise<MemberHistory>
         WHERE employee_uid = $1 OR requested_by_uid = $1 OR responded_by_uid = $1`,
       [authUid],
     ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM shift_swap_request
+        WHERE requester_uid = $1 OR peer_uid = $1 OR manager_uid = $1`,
+      [authUid],
+    ),
     firestore
       .collection("attendance_entries")
       .where("employeeId", "==", authUid)
@@ -58,6 +65,7 @@ export async function loadMemberHistory(authUid: string): Promise<MemberHistory>
     leaveRequestCount: leaves?.n ?? 0,
     offSiteWorkCount: offSiteWork?.n ?? 0,
     overtimeRequestCount: overtime?.n ?? 0,
+    shiftSwapRequestCount: shiftSwaps?.n ?? 0,
     hasAttendance: !entries.empty,
   };
 }

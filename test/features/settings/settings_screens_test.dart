@@ -189,7 +189,8 @@ void main() {
       expect(find.text('Asset Management'), findsOneWidget);
       expect(find.text('Require employee acknowledgment'), findsOneWidget);
       expect(find.text('Attendance & Geofencing Policies'), findsOneWidget);
-      expect(find.text('Automated Operational Digests'), findsOneWidget);
+      expect(find.text('Late Check-In Policy'), findsOneWidget);
+      expect(find.text('Automated Operational Digests'), findsNothing);
       expect(find.text('Save Changes'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -277,8 +278,6 @@ void main() {
         'Require selfie for attendance',
         'Require Device GPS Fix for Attendance',
         'Allow Mid-Shift Break Recording',
-        'Daily Morning Attendance Digest',
-        'High-Value Product Return Alerts',
       ];
       for (final title in titles) {
         final toggle = find.byWidgetPredicate(
@@ -305,8 +304,6 @@ void main() {
       expect(saved.requireAttendanceSelfie, isFalse);
       expect(saved.requireGeolocation, isFalse);
       expect(saved.allowBreaks, isFalse);
-      expect(saved.dailyDigest, isFalse);
-      expect(saved.returnAlerts, isFalse);
     });
 
     group('Location tracking', () {

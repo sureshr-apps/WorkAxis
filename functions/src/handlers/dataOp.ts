@@ -34,6 +34,17 @@ export const dataOp = onCall(callableOptions, (request) =>
             .get();
           return snapshot.get("requireEmployeeAssetAcknowledgement") !== false;
         },
+        getShiftSwapPolicy: async (organizationId) => {
+          const snapshot = await getFirestore()
+            .collection("organization_settings")
+            .doc(organizationId)
+            .get();
+          return {
+            allowShiftSwaps: snapshot.get("allowShiftSwaps") === true,
+            requireManagerApproval:
+              snapshot.get("requireManagerApprovalForShiftSwaps") !== false,
+          };
+        },
       },
       request.data,
     );

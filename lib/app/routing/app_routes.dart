@@ -70,6 +70,7 @@ abstract final class AppRoutes {
   static String orgAdminOffSiteWorkDetailsPath(String id) =>
       '/organization/off-site-work/$id';
   static const String orgAdminOvertime = '/organization/overtime';
+  static const String orgAdminShiftSwaps = '/organization/shift-swaps';
   static const String orgAdminSettings = '/organization/settings';
 
   static String orgAdminBranchDetailsPath(String id) =>
@@ -93,6 +94,7 @@ abstract final class AppRoutes {
   static const String branchManagerPayslips = '/branch-manager/payslips';
   static const String branchManagerLeaves = '/branch-manager/leaves';
   static const String branchManagerOvertime = '/branch-manager/overtime';
+  static const String branchManagerShiftSwaps = '/branch-manager/shift-swaps';
   static const String branchManagerOffSiteWork =
       '/branch-manager/off-site-work';
   static String branchManagerOffSiteWorkDetailsPath(String id) =>
@@ -124,6 +126,7 @@ abstract final class AppRoutes {
   static const String employeeAssets = '/employee/assets';
   static const String employeeLeaves = '/employee/leaves';
   static const String employeeOvertime = '/employee/overtime';
+  static const String employeeShiftSwaps = '/employee/shift-swaps';
   static const String employeeOffSiteWork = '/employee/off-site-work';
   static String employeeOffSiteWorkDetailsPath(String id) =>
       '/employee/off-site-work/$id';

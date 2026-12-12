@@ -23,30 +23,68 @@ export async function loadScheduleSpans(
   memberId: string,
   date: string,
 ): Promise<ScheduleSpan[]> {
-  const rows = await db.query<{
-    effectiveFrom: string;
-    effectiveTo: string | null;
-    shiftHours: string;
-    dailyWorkHours: number | string;
-    weeklyDaysOff: number[];
-  }>(
-    `SELECT to_char(effective_from, 'YYYY-MM-DD') AS "effectiveFrom",
-            CASE WHEN effective_to IS NULL THEN NULL
-                 ELSE to_char(effective_to, 'YYYY-MM-DD') END AS "effectiveTo",
-            shift_hours AS "shiftHours", daily_work_hours AS "dailyWorkHours",
-            weekly_days_off AS "weeklyDaysOff"
-       FROM employee_schedule_history
-      WHERE member_id = $1 AND effective_from <= $3::date
-        AND (effective_to IS NULL OR effective_to > $2::date)`,
-    [memberId, addDays(date, -1), addDays(date, 1)],
-  );
-  return rows.map((row) => ({
+  const fromDate = addDays(date, -1);
+  const toDate = addDays(date, 1);
+  const [rows, swapRows] = await Promise.all([
+    db.query<{
+      effectiveFrom: string;
+      effectiveTo: string | null;
+      shiftHours: string;
+      dailyWorkHours: number | string;
+      weeklyDaysOff: number[];
+    }>(
+      `SELECT to_char(effective_from, 'YYYY-MM-DD') AS "effectiveFrom",
+              CASE WHEN effective_to IS NULL THEN NULL
+                   ELSE to_char(effective_to, 'YYYY-MM-DD') END AS "effectiveTo",
+              shift_hours AS "shiftHours", daily_work_hours AS "dailyWorkHours",
+              weekly_days_off AS "weeklyDaysOff"
+         FROM employee_schedule_history
+        WHERE member_id = $1 AND effective_from <= $3::date
+          AND (effective_to IS NULL OR effective_to > $2::date)`,
+      [memberId, fromDate, toDate],
+    ),
+    db.query<{
+      workDate: string;
+      requesterMemberId: string;
+      requesterShiftHours: string;
+      requesterDailyHours: number | string;
+      peerShiftHours: string;
+      peerDailyHours: number | string;
+    }>(
+      `SELECT to_char(work_date, 'YYYY-MM-DD') AS "workDate",
+              requester_member_id AS "requesterMemberId",
+              requester_shift_hours AS "requesterShiftHours",
+              requester_daily_hours AS "requesterDailyHours",
+              peer_shift_hours AS "peerShiftHours",
+              peer_daily_hours AS "peerDailyHours"
+         FROM shift_swap_request
+        WHERE status = 'approved'
+          AND work_date BETWEEN $2::date AND $3::date
+          AND (requester_member_id = $1 OR peer_member_id = $1)`,
+      [memberId, fromDate, toDate],
+    ),
+  ]);
+  const overrides: ScheduleSpan[] = swapRows.map((swap) => {
+    const isRequester = swap.requesterMemberId === memberId;
+    return {
+      effectiveFrom: swap.workDate,
+      effectiveTo: addDays(swap.workDate, 1),
+      shiftHours: isRequester ? swap.peerShiftHours : swap.requesterShiftHours,
+      dailyWorkHours: Number(
+        isRequester ? swap.peerDailyHours : swap.requesterDailyHours,
+      ),
+      weeklyDaysOff: [],
+      isOverride: true,
+    };
+  });
+  const base: ScheduleSpan[] = rows.map((row) => ({
     effectiveFrom: row.effectiveFrom,
     effectiveTo: row.effectiveTo,
     shiftHours: row.shiftHours,
     dailyWorkHours: Number(row.dailyWorkHours),
     weeklyDaysOff: weeklyDaysOffFrom(row.weeklyDaysOff),
   }));
+  return [...overrides, ...base];
 }
 
 /** Entry fields describing the scheduled shift and the open session's deadlines. */

@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
+import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/core/widgets/error_state.dart';
@@ -61,6 +63,9 @@ class StaffPickerField extends StatelessWidget {
           value ?? 'Select $label',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          style: AppTypography.bodyMedium.copyWith(
+            color: value == null ? AppColors.textMuted : AppColors.onSurface,
+          ),
         ),
       ),
     ),
@@ -138,14 +143,17 @@ class _StaffPickerState extends State<_StaffPicker> {
           (member) =>
               !widget.requireSignIn || member.authUid?.isNotEmpty == true,
         );
+        final countBefore = _members.length;
         _members.addAll(eligible);
+        final added = _members.length - countBefore;
         if (page.hasMore) {
           _offset = page.nextOffset;
+          if (added > 0) break;
         } else {
           _offset = 0;
           _roleIndex++;
+          if (_members.length >= 25) break;
         }
-        if (eligible.isNotEmpty) break;
       }
     } catch (_) {
       if (mounted && generation == _generation) _failed = true;

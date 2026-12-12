@@ -243,6 +243,29 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
       }
 
       if (kind === "checkIn") {
+        let checkInStatus: "present" | "late" = "present";
+        if (shift?.window) {
+          const earliestMs = shift.window.startAt.getTime() - timing.earlyCheckInMinutes * 60_000;
+          if (
+            now.getTime() < earliestMs &&
+            !windowCovering(now, checkInWindows, timing.earlyCheckInMinutes)
+          ) {
+            throw precondition(
+              `Check-in opens ${timing.earlyCheckInMinutes} minutes before your shift starts.`,
+            );
+          }
+          if (timing.lateCheckInPolicy !== "ignore") {
+            const lateMinutes = (now.getTime() - shift.window.startAt.getTime()) / 60_000;
+            if (lateMinutes > timing.gracePeriodMinutes) {
+              if (timing.lateCheckInPolicy === "block") {
+                throw precondition(
+                  `Check-in closed. You are more than ${timing.gracePeriodMinutes} minutes past your shift start.`,
+                );
+              }
+              checkInStatus = "late";
+            }
+          }
+        }
         const scheduled = scheduleForCheckIn(
           now,
           shift!.window,
@@ -259,7 +282,7 @@ export const recordAttendancePunch = onCall(callableOptions, (request) =>
           employeeName: member.fullName,
           workDate: Timestamp.fromDate(workDateStart(workDate)),
           workDateString: workDate,
-          status: "present",
+          status: checkInStatus,
           reviewStatus: "none",
           checkInAt: stamp,
           ...(selfiePath ? { checkInSelfiePath: selfiePath } : {}),

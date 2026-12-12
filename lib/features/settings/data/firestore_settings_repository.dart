@@ -74,6 +74,10 @@ class FirestoreSettingsRepository implements SettingsRepository {
             settings.requireBranchManagerAttendance,
         'payCalculationBasis': settings.payCalculationBasis.wireValue,
         'overtimeEnabled': settings.overtimeEnabled,
+        'allowShiftSwaps': settings.allowShiftSwaps,
+        'requireManagerApprovalForShiftSwaps':
+            settings.requireManagerApprovalForShiftSwaps,
+        'lateCheckInPolicy': settings.lateCheckInPolicy.wireValue,
         'earlyCheckInMinutes': settings.earlyCheckInMinutes,
         'checkoutReminderMinutes': settings.checkoutReminderMinutes,
         'overtimeReviewMinutes': settings.overtimeReviewMinutes,
@@ -156,6 +160,11 @@ class FirestoreSettingsRepository implements SettingsRepository {
         data['payCalculationBasis'],
       ),
       overtimeEnabled: data['overtimeEnabled'] as bool? ?? d.overtimeEnabled,
+      allowShiftSwaps: data['allowShiftSwaps'] as bool? ?? d.allowShiftSwaps,
+      requireManagerApprovalForShiftSwaps:
+          data['requireManagerApprovalForShiftSwaps'] as bool? ??
+          d.requireManagerApprovalForShiftSwaps,
+      lateCheckInPolicy: LateCheckInPolicy.fromWire(data['lateCheckInPolicy']),
       earlyCheckInMinutes:
           (data['earlyCheckInMinutes'] as num?)?.toInt() ??
           d.earlyCheckInMinutes,

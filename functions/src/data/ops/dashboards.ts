@@ -63,7 +63,7 @@ export const dashboardsOps: OperationRegistry = {
               LIMIT 1
            ) schedule ON true
           WHERE m.organization_id = $1
-            AND m.role = 'employee'
+            AND m.role IN ('employee', 'branchManager')
             AND m.status = 'active'
             AND NOT (
               EXTRACT(DOW FROM d.today)::smallint = ANY(

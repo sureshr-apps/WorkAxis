@@ -35,6 +35,7 @@ import 'package:workaxis/features/leaves/presentation/controllers/leaves_control
 import 'package:workaxis/features/leave_policy/presentation/controllers/leave_policy_controller.dart';
 import 'package:workaxis/features/off_site_work/presentation/controllers/off_site_work_controller.dart';
 import 'package:workaxis/features/overtime/presentation/controllers/overtime_controller.dart';
+import 'package:workaxis/features/shift_swaps/presentation/controllers/shift_swap_controller.dart';
 import 'package:workaxis/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_controller.dart';
 import 'package:workaxis/features/location_tracking/presentation/controllers/location_tracking_off_site_listener.dart';
@@ -79,6 +80,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
   late final LeavePolicyController _leavePolicyController;
   late final OffSiteWorkController _offSiteWorkController;
   late final OvertimeController _overtimeController;
+  late final ShiftSwapController _shiftSwapController;
   late final ReportsController _reportsController;
   late final PayslipsController _payslipsController;
   late final SettingsController _settingsController;
@@ -159,6 +161,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
     );
     _overtimeController = OvertimeController(
       repository: repos.overtimeRepository,
+    );
+    _shiftSwapController = ShiftSwapController(
+      repository: repos.shiftSwapRepository,
     );
     _reportsController = ReportsController(repository: repos.reportsRepository);
     _payslipsController = PayslipsController(
@@ -261,6 +266,7 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
     _leavePolicyController.dispose();
     _offSiteWorkController.dispose();
     _overtimeController.dispose();
+    _shiftSwapController.dispose();
     _reportsController.dispose();
     _payslipsController.dispose();
     _settingsController.dispose();
@@ -346,6 +352,9 @@ class _WorkAxisAppState extends State<WorkAxisApp> with WidgetsBindingObserver {
         ),
         ChangeNotifierProvider<OvertimeController>.value(
           value: _overtimeController,
+        ),
+        ChangeNotifierProvider<ShiftSwapController>.value(
+          value: _shiftSwapController,
         ),
         ChangeNotifierProvider<ReportsController>.value(
           value: _reportsController,

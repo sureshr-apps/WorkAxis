@@ -337,6 +337,8 @@ service cloud.firestore {
           'overtimeReviewMinutes', 'maxSessionHours',
           'trackLocationDuringShift', 'locationWarningMinutes',
           'locationAlertMinutes', 'countTrackingGapsAsUnauthorized',
+          'lateCheckInPolicy',
+          'allowShiftSwaps', 'requireManagerApprovalForShiftSwaps',
           'operationsEmail', 'emergencyPhone', 'updatedBy', 'updatedAt'
         ]) &&
         hasRequiredFields([
@@ -370,6 +372,11 @@ service cloud.firestore {
         (!('locationAlertMinutes' in data) || isIntInRange(data.locationAlertMinutes, 2, 240)) &&
         (!('locationWarningMinutes' in data && 'locationAlertMinutes' in data) ||
           data.locationAlertMinutes > data.locationWarningMinutes) &&
+        (!('lateCheckInPolicy' in data) ||
+          data.lateCheckInPolicy in ['ignore', 'markLate', 'block']) &&
+        (!('allowShiftSwaps' in data) || data.allowShiftSwaps is bool) &&
+        (!('requireManagerApprovalForShiftSwaps' in data) ||
+          data.requireManagerApprovalForShiftSwaps is bool) &&
         isValidOptionalString('operationsEmail', 3, 254) &&
         isValidOptionalString('emergencyPhone', 1, 32) &&
         data.updatedBy == request.auth.uid &&

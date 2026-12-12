@@ -2,6 +2,11 @@ import type { Actor } from "../auth/roles";
 import type { SqlExecutor } from "../db/executor";
 import type { Notifier } from "../notifications/push";
 
+export interface ShiftSwapPolicy {
+  allowShiftSwaps: boolean;
+  requireManagerApproval: boolean;
+}
+
 /** What every data operation receives. The actor is resolved from SQL. */
 export interface OperationContext {
   db: SqlExecutor;
@@ -12,6 +17,10 @@ export interface OperationContext {
   requireEmployeeAssetAcknowledgement: (
     organizationId: string,
   ) => Promise<boolean>;
+  /** Reads shift-swap policy from `organization_settings/{orgId}`; defaults to disabled in unit tests when omitted. */
+  getShiftSwapPolicy?: (
+    organizationId: string,
+  ) => Promise<ShiftSwapPolicy>;
 }
 
 /**

@@ -46,7 +46,8 @@ export const membersOps: OperationRegistry = {
       db,
       `SELECT ${LIST_COLS},
               o.id AS "orgId", o.name AS "orgName", o.code AS "orgCode",
-              o.status AS "orgStatus", o.logo_url AS "orgLogoUrl"
+              o.status AS "orgStatus", o.logo_url AS "orgLogoUrl",
+              o.contact_email AS "orgContactEmail", o.contact_phone AS "orgContactPhone"
          FROM organization_member m
          LEFT JOIN organization o ON o.id = m.organization_id
         WHERE m.auth_uid = $1
@@ -54,7 +55,16 @@ export const membersOps: OperationRegistry = {
       [actor.uid],
     );
     const organizationMembers = rows.map(
-      ({ orgId, orgName, orgCode, orgStatus, orgLogoUrl, ...member }) => ({
+      ({
+        orgId,
+        orgName,
+        orgCode,
+        orgStatus,
+        orgLogoUrl,
+        orgContactEmail,
+        orgContactPhone,
+        ...member
+      }) => ({
         ...member,
         organization: orgId
           ? {
@@ -63,6 +73,8 @@ export const membersOps: OperationRegistry = {
               code: orgCode,
               status: orgStatus,
               logoUrl: orgLogoUrl,
+              contactEmail: orgContactEmail,
+              contactPhone: orgContactPhone,
             }
           : null,
       }),

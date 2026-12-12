@@ -65,6 +65,8 @@ class SqlConnectAccessRemoteDataSource
               name: org.string('name'),
               code: org.string('code'),
               logoUrl: org.optString('logoUrl'),
+              contactEmail: org.optString('contactEmail'),
+              contactPhone: org.optString('contactPhone'),
               isActive: org.string('status') == 'active',
             ),
     );

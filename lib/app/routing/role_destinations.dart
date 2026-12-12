@@ -98,6 +98,12 @@ abstract final class RoleDestinations {
       route: AppRoutes.orgAdminOvertime,
     ),
     AppNavDestination(
+      label: 'Shift Swaps',
+      icon: Icons.swap_horiz_outlined,
+      selectedIcon: Icons.swap_horiz,
+      route: AppRoutes.orgAdminShiftSwaps,
+    ),
+    AppNavDestination(
       label: 'Reports',
       icon: Icons.analytics_outlined,
       selectedIcon: Icons.analytics,
@@ -167,6 +173,12 @@ abstract final class RoleDestinations {
       route: AppRoutes.branchManagerOvertime,
     ),
     AppNavDestination(
+      label: 'Shift Swaps',
+      icon: Icons.swap_horiz_outlined,
+      selectedIcon: Icons.swap_horiz,
+      route: AppRoutes.branchManagerShiftSwaps,
+    ),
+    AppNavDestination(
       label: 'Reports',
       icon: Icons.assessment_outlined,
       selectedIcon: Icons.assessment,
@@ -216,6 +228,12 @@ abstract final class RoleDestinations {
       icon: Icons.more_time_outlined,
       selectedIcon: Icons.more_time,
       route: AppRoutes.employeeOvertime,
+    ),
+    AppNavDestination(
+      label: 'Shift Swaps',
+      icon: Icons.swap_horiz_outlined,
+      selectedIcon: Icons.swap_horiz,
+      route: AppRoutes.employeeShiftSwaps,
     ),
     AppNavDestination(
       label: 'Returns',

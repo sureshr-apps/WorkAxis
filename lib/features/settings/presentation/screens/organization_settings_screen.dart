@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
-import 'package:workaxis/core/widgets/app_phone_field.dart';
+import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
 import 'package:workaxis/features/leave_policy/presentation/widgets/leave_policy_section.dart';
@@ -24,9 +24,6 @@ class OrganizationSettingsScreen extends StatefulWidget {
 
 class _OrganizationSettingsScreenState
     extends State<OrganizationSettingsScreen> {
-  final _emailController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _geofenceRadiusController = TextEditingController();
   final _gracePeriodController = TextEditingController();
   final _earlyCheckInController = TextEditingController();
   final _checkoutReminderController = TextEditingController();
@@ -37,8 +34,6 @@ class _OrganizationSettingsScreenState
 
   bool _allowBreaks = OrganizationSettings.defaults.allowBreaks;
   bool _requireGeolocation = OrganizationSettings.defaults.requireGeolocation;
-  bool _dailyDigest = OrganizationSettings.defaults.dailyDigest;
-  bool _returnAlerts = OrganizationSettings.defaults.returnAlerts;
   bool _requireEmployeeAssetAcknowledgement =
       OrganizationSettings.defaults.requireEmployeeAssetAcknowledgement;
   bool _requireAttendanceSelfie =
@@ -48,6 +43,11 @@ class _OrganizationSettingsScreenState
   PayCalculationBasis _payCalculationBasis =
       OrganizationSettings.defaults.payCalculationBasis;
   bool _overtimeEnabled = OrganizationSettings.defaults.overtimeEnabled;
+  bool _allowShiftSwaps = OrganizationSettings.defaults.allowShiftSwaps;
+  bool _requireManagerApprovalForShiftSwaps =
+      OrganizationSettings.defaults.requireManagerApprovalForShiftSwaps;
+  LateCheckInPolicy _lateCheckInPolicy =
+      OrganizationSettings.defaults.lateCheckInPolicy;
   bool _trackLocationDuringShift =
       OrganizationSettings.defaults.trackLocationDuringShift;
   bool _countTrackingGaps =
@@ -71,9 +71,6 @@ class _OrganizationSettingsScreenState
   void _populate(OrganizationSettings settings) {
     if (identical(_populatedFrom, settings)) return;
     _populatedFrom = settings;
-    _emailController.text = settings.operationsEmail ?? '';
-    _phoneController.text = settings.emergencyPhone ?? '';
-    _geofenceRadiusController.text = '${settings.geofenceRadiusMeters}';
     _gracePeriodController.text = '${settings.gracePeriodMinutes}';
     _earlyCheckInController.text = '${settings.earlyCheckInMinutes}';
     _checkoutReminderController.text = '${settings.checkoutReminderMinutes}';
@@ -85,20 +82,21 @@ class _OrganizationSettingsScreenState
     _countTrackingGaps = settings.countTrackingGapsAsUnauthorized;
     _allowBreaks = settings.allowBreaks;
     _requireGeolocation = settings.requireGeolocation;
-    _dailyDigest = settings.dailyDigest;
-    _returnAlerts = settings.returnAlerts;
     _requireEmployeeAssetAcknowledgement =
         settings.requireEmployeeAssetAcknowledgement;
     _requireAttendanceSelfie = settings.requireAttendanceSelfie;
     _requireBranchManagerAttendance = settings.requireBranchManagerAttendance;
     _payCalculationBasis = settings.payCalculationBasis;
     _overtimeEnabled = settings.overtimeEnabled;
+    _allowShiftSwaps = settings.allowShiftSwaps;
+    _requireManagerApprovalForShiftSwaps =
+        settings.requireManagerApprovalForShiftSwaps;
+    _lateCheckInPolicy = settings.lateCheckInPolicy;
   }
 
   /// Unparseable numbers become -1 so validation reports the allowed range.
   OrganizationSettings _collect() => OrganizationSettings(
-    geofenceRadiusMeters:
-        int.tryParse(_geofenceRadiusController.text.trim()) ?? -1,
+    geofenceRadiusMeters: OrganizationSettings.defaults.geofenceRadiusMeters,
     gracePeriodMinutes: int.tryParse(_gracePeriodController.text.trim()) ?? -1,
     earlyCheckInMinutes: _intOrInvalid(_earlyCheckInController),
     checkoutReminderMinutes: _intOrInvalid(_checkoutReminderController),
@@ -110,30 +108,23 @@ class _OrganizationSettingsScreenState
     countTrackingGapsAsUnauthorized: _countTrackingGaps,
     allowBreaks: _allowBreaks,
     requireGeolocation: _requireGeolocation,
-    dailyDigest: _dailyDigest,
-    returnAlerts: _returnAlerts,
+    dailyDigest: OrganizationSettings.defaults.dailyDigest,
+    returnAlerts: OrganizationSettings.defaults.returnAlerts,
     requireEmployeeAssetAcknowledgement: _requireEmployeeAssetAcknowledgement,
     requireAttendanceSelfie: _requireAttendanceSelfie,
     requireBranchManagerAttendance: _requireBranchManagerAttendance,
     payCalculationBasis: _payCalculationBasis,
     overtimeEnabled: _overtimeEnabled,
-    operationsEmail: _blankToNull(_emailController.text),
-    emergencyPhone: _blankToNull(_phoneController.text),
+    allowShiftSwaps: _allowShiftSwaps,
+    requireManagerApprovalForShiftSwaps: _requireManagerApprovalForShiftSwaps,
+    lateCheckInPolicy: _lateCheckInPolicy,
   );
 
   int _intOrInvalid(TextEditingController controller) =>
       int.tryParse(controller.text.trim()) ?? -1;
 
-  String? _blankToNull(String value) {
-    final trimmed = value.trim();
-    return trimmed.isEmpty ? null : trimmed;
-  }
-
   @override
   void dispose() {
-    _emailController.dispose();
-    _phoneController.dispose();
-    _geofenceRadiusController.dispose();
     _gracePeriodController.dispose();
     _earlyCheckInController.dispose();
     _checkoutReminderController.dispose();
@@ -261,21 +252,17 @@ class _OrganizationSettingsScreenState
               ),
               const SizedBox(height: AppSpacing.md),
               SettingsFieldPair(
-                first: AppTextField(
-                  controller: _emailController,
-                  label: 'Operations Contact Email',
-                  errorText: errors[SettingsField.operationsEmail],
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  textCapitalization: TextCapitalization.none,
-                  onChanged: (_) => _edited(),
+                first: SettingsReadOnlyValue(
+                  label: 'Contact Email',
+                  value: (org?.contactEmail?.isNotEmpty == true)
+                      ? org!.contactEmail!
+                      : '—',
                 ),
-                second: AppPhoneField(
-                  controller: _phoneController,
-                  label: 'Emergency Support Phone',
-                  errorText: errors[SettingsField.emergencyPhone],
-                  onChanged: (_) => _edited(),
+                second: SettingsReadOnlyValue(
+                  label: 'Contact Phone',
+                  value: (org?.contactPhone?.isNotEmpty == true)
+                      ? org!.contactPhone!
+                      : '—',
                 ),
               ),
             ],
@@ -326,27 +313,62 @@ class _OrganizationSettingsScreenState
         SettingsSectionCard(
           icon: Icons.pin_drop_outlined,
           title: 'Attendance & Geofencing Policies',
-          subtitle:
-              'Enforce branch perimeter thresholds and punch grace intervals',
+          subtitle: 'Configure late check-in handling, GPS verification, and break rules',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SettingsFieldPair(
-                first: AppTextField(
-                  controller: _geofenceRadiusController,
-                  label: 'Default Geofence Radius (Meters)',
-                  errorText: errors[SettingsField.geofenceRadius],
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => _edited(),
+              Text(
+                'Late Check-In Policy',
+                style: AppTypography.labelLarge.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.onSurface,
                 ),
-                second: AppTextField(
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                switch (_lateCheckInPolicy) {
+                  LateCheckInPolicy.ignore => 'Flexible timings: late check-ins are allowed and not marked late.',
+                  LateCheckInPolicy.markLate => 'Check-ins after the grace period are allowed and marked late.',
+                  LateCheckInPolicy.block =>
+                    'Check-ins after the grace period are blocked.',
+                },
+                style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              SegmentedButton<LateCheckInPolicy>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: LateCheckInPolicy.ignore,
+                    label: Text('Flexible'),
+                  ),
+                  ButtonSegment(
+                    value: LateCheckInPolicy.markLate,
+                    label: Text('Mark late'),
+                  ),
+                  ButtonSegment(
+                    value: LateCheckInPolicy.block,
+                    label: Text('Block check-in'),
+                  ),
+                ],
+                selected: {_lateCheckInPolicy},
+                onSelectionChanged: (selection) {
+                  setState(() => _lateCheckInPolicy = selection.first);
+                  _edited();
+                },
+              ),
+              if (_lateCheckInPolicy != LateCheckInPolicy.ignore) ...[
+                const SizedBox(height: AppSpacing.md),
+                AppTextField(
                   controller: _gracePeriodController,
                   label: 'Check-in Grace Period (Minutes)',
                   errorText: errors[SettingsField.gracePeriod],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => _edited(),
                 ),
-              ),
+              ],
               const SizedBox(height: AppSpacing.md),
               SettingsSwitchTile(
                 value: _requireGeolocation,
@@ -382,6 +404,43 @@ class _OrganizationSettingsScreenState
           errors: errors,
           onChanged: _edited,
         ),
+        SettingsSectionCard(
+          icon: Icons.swap_horiz_outlined,
+          title: 'Shift Swaps',
+          subtitle: 'Allow same-role staff across branches to exchange shifts for a day',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SettingsSwitchTile(
+                value: _allowShiftSwaps,
+                onChanged: (value) {
+                  setState(() => _allowShiftSwaps = value);
+                  _edited();
+                },
+                title: 'Allow shift swaps',
+                subtitle: 'When enabled, employees and branch managers can request to swap a scheduled shift with a colleague of the same role.',
+              ),
+              if (_allowShiftSwaps) ...[
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: AppColors.outlineSubtle,
+                ),
+                SettingsSwitchTile(
+                  value: _requireManagerApprovalForShiftSwaps,
+                  onChanged: (value) {
+                    setState(
+                      () => _requireManagerApprovalForShiftSwaps = value,
+                    );
+                    _edited();
+                  },
+                  title: 'Require manager approval',
+                  subtitle: 'When enabled, a branch manager or admin must approve after both colleagues agree. When off, the swap is approved as soon as the colleague accepts.',
+                ),
+              ],
+            ],
+          ),
+        ),
         LocationTrackingSettingsSection(
           requireGeolocation: _requireGeolocation,
           trackLocation: _trackLocationDuringShift,
@@ -398,38 +457,6 @@ class _OrganizationSettingsScreenState
           alertController: _locationAlertController,
           errors: errors,
           onChanged: _edited,
-        ),
-        SettingsSectionCard(
-          icon: Icons.notifications_active_outlined,
-          title: 'Automated Operational Digests',
-          subtitle: 'Select which automated operational alerts are dispatched to branch leadership',
-          child: Column(
-            children: [
-              SettingsSwitchTile(
-                value: _dailyDigest,
-                onChanged: (value) {
-                  setState(() => _dailyDigest = value);
-                  _edited();
-                },
-                title: 'Daily Morning Attendance Digest',
-                subtitle: 'Summarizes shift roster, late arrivals, and absent staff at 09:00 AM',
-              ),
-              const Divider(
-                height: 1,
-                thickness: 1,
-                color: AppColors.outlineSubtle,
-              ),
-              SettingsSwitchTile(
-                value: _returnAlerts,
-                onChanged: (value) {
-                  setState(() => _returnAlerts = value);
-                  _edited();
-                },
-                title: 'High-Value Product Return Alerts',
-                subtitle: 'Immediate alert when a return request exceeds standard batch limits',
-              ),
-            ],
-          ),
         ),
       ],
     );
