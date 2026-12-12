@@ -267,6 +267,7 @@ class LeaveScope {
     );
     final nextEnd = DateTime(newEndDate.year, newEndDate.month, newEndDate.day);
     final currentDay = DateTime(today.year, today.month, today.day);
+    final yesterday = currentDay.subtract(const Duration(days: 1));
     if (end.isBefore(currentDay)) {
       throw const AccessDeniedException('This leave has already ended.');
     }
@@ -274,6 +275,9 @@ class LeaveScope {
       throw const AccessDeniedException(
         'New end date must be on or after start date and before current end date.',
       );
+    }
+    if (nextEnd.isBefore(yesterday)) {
+      throw const AccessDeniedException('Past leave days cannot be removed.');
     }
   }
 }

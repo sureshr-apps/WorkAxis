@@ -443,6 +443,7 @@ export const leavesOps: OperationRegistry = {
       if (existing.status !== "approved") {
         throw precondition("Only approved leave requests can be shortened.");
       }
+      const yesterday = workDateString(new Date(Date.now() - 86_400_000));
       if (existing.endDate < today) {
         throw precondition("This leave has already ended.");
       }
@@ -450,6 +451,9 @@ export const leavesOps: OperationRegistry = {
         throw invalid(
           "New end date must be on or after the start date and before the current end date.",
         );
+      }
+      if (newEndDate < yesterday) {
+        throw invalid("Past leave days cannot be removed.");
       }
 
       const isSelf = existing.applicantUid === actor.uid;

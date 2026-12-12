@@ -200,13 +200,17 @@ class _LeavesScreenState extends State<LeavesScreen> {
     ).subtract(const Duration(days: 1));
     if (lastSelectable.isBefore(start)) return;
     final today = BusinessTime.today(systemNow);
-    final initial = today.isAfter(start) && !today.isAfter(lastSelectable)
+    final yesterday = today.subtract(const Duration(days: 1));
+    final firstSelectable = start.isAfter(yesterday) ? start : yesterday;
+    if (lastSelectable.isBefore(firstSelectable)) return;
+    final initial =
+        today.isAfter(firstSelectable) && !today.isAfter(lastSelectable)
         ? today
         : lastSelectable;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: start,
+      firstDate: firstSelectable,
       lastDate: lastSelectable,
       helpText: 'SELECT NEW LAST DAY OF LEAVE',
     );
@@ -437,9 +441,16 @@ class _LeavesScreenState extends State<LeavesScreen> {
                       request.endDate.month,
                       request.endDate.day,
                     );
+                    final yesterday = today.subtract(const Duration(days: 1));
+                    final firstSelectable = start.isAfter(yesterday)
+                        ? start
+                        : yesterday;
+                    final lastSelectable = end.subtract(
+                      const Duration(days: 1),
+                    );
                     final canShorten =
                         request.status == LeaveStatus.approved &&
-                        end.isAfter(start) &&
+                        !lastSelectable.isBefore(firstSelectable) &&
                         !end.isBefore(today) &&
                         (isOwn ||
                             role == UserRole.orgAdmin ||
