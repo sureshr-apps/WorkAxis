@@ -217,7 +217,7 @@ async function updateReturnRecord(
   const quantity = reqNumber(vars, "quantity", Number.MIN_VALUE, 1e9);
   const unit = reqString(vars, "unit", 1, 32);
   const unitPrice = optUnitPrice(vars);
-  const invoiceNumber = reqString(vars, "invoiceNumber", 1, 100);
+  const invoiceNumber = optText(vars, "invoiceNumber", 100) ?? "";
   const returnReason = reqString(vars, "returnReason", 1, 1000);
   const billImageUrl = optText(vars, "billImageUrl", 2048);
   const remarks = optText(vars, "remarks", 2000);
@@ -308,7 +308,7 @@ function optReturnDate(vars: Row): string | undefined {
 /** Bill-level fields shared by every line of one submission. */
 function billHeader(vars: Row) {
   return {
-    invoiceNumber: reqString(vars, "invoiceNumber", 1, 100),
+    invoiceNumber: optText(vars, "invoiceNumber", 100) ?? "",
     billNumber: optText(vars, "billNumber", 100),
     returnDate: optReturnDate(vars),
     billImageUrl: optText(vars, "billImageUrl", 2048),
@@ -602,7 +602,7 @@ export const returnsOps: OperationRegistry = {
       employeeId,
       employeeName: "",
       customerName: reqString(vars, "customerName", 1, 200),
-      invoiceNumber: reqString(vars, "invoiceNumber", 1, 100),
+      invoiceNumber: optText(vars, "invoiceNumber", 100) ?? "",
       returnReason: reqString(vars, "returnReason", 1, 1000),
       amount: reqNumber(vars, "amount", -1e9, 1e9),
       productTitle: optText(vars, "productTitle", 200),

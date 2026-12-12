@@ -333,12 +333,14 @@ class _ProductBlock extends StatelessWidget {
                 label: 'Bill Number',
                 value: item.billNumber != null && item.billNumber!.isNotEmpty
                     ? item.billNumber!
-                    : item.invoiceNumber,
+                    : (item.invoiceNumber.isNotEmpty
+                          ? item.invoiceNumber
+                          : '—'),
               ),
               _DetailItem(
                 icon: Icons.tag_rounded,
                 label: 'Invoice Number',
-                value: item.invoiceNumber,
+                value: item.invoiceNumber.isNotEmpty ? item.invoiceNumber : '—',
               ),
               _DetailItem(
                 icon: Icons.event_note_rounded,

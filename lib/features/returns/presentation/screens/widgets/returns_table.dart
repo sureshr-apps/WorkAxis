@@ -108,14 +108,18 @@ class ReturnsTableColumn {
                   'Bill: ${item.billNumber}',
                   style: AppTypography.labelMono,
                 ),
-                Text(
-                  'Inv: ${item.invoiceNumber}',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.onSurfaceVariant,
+                if (item.invoiceNumber.isNotEmpty)
+                  Text(
+                    'Inv: ${item.invoiceNumber}',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ] else ...[
-                Text(item.invoiceNumber, style: AppTypography.labelMono),
+                Text(
+                  item.invoiceNumber.isNotEmpty ? item.invoiceNumber : '—',
+                  style: AppTypography.labelMono,
+                ),
               ],
             ],
           ),

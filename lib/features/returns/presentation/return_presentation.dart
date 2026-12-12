@@ -44,9 +44,13 @@ extension ReturnItemPresentation on ReturnItem {
 
   /// Reference label combining Bill Number and Invoice Number if both exist.
   String get referenceLabel {
-    if (billNumber != null && billNumber!.isNotEmpty) {
+    final hasBill = billNumber != null && billNumber!.isNotEmpty;
+    final hasInvoice = invoiceNumber.isNotEmpty;
+    if (hasBill && hasInvoice) {
       return 'Bill #$billNumber · Inv: $invoiceNumber';
     }
-    return 'Invoice #$invoiceNumber';
+    if (hasBill) return 'Bill #$billNumber';
+    if (hasInvoice) return 'Invoice #$invoiceNumber';
+    return 'No invoice / bill';
   }
 }

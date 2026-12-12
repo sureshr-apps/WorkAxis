@@ -85,8 +85,8 @@ void main() {
         expect(find.text('Product Name *'), findsOneWidget);
         expect(find.text('Quantity *'), findsOneWidget);
         expect(find.text('Return Reason *'), findsOneWidget);
-        expect(find.text('Bill Number *'), findsOneWidget);
-        expect(find.text('Invoice Number *'), findsOneWidget);
+        expect(find.text('Bill Number (optional)'), findsOneWidget);
+        expect(find.text('Invoice Number (optional)'), findsOneWidget);
         expect(find.text('Return Date *'), findsOneWidget);
         expect(find.byType(AppDatePickerField), findsOneWidget);
         expect(find.byType(ReturnImagePicker), findsOneWidget);
@@ -228,7 +228,7 @@ void main() {
 
         expect(submittedBatch, isNotNull);
         expect(submittedBatch!.billNumber, 'BILL-10492');
-        expect(submittedBatch!.invoiceNumber, 'BILL-10492');
+        expect(submittedBatch!.invoiceNumber, '');
         expect(submittedBatch!.items.length, 2);
 
         // Check Item #1

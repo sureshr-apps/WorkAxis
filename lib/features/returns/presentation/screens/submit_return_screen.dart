@@ -179,22 +179,8 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
   static double? _parsePrice(String text) => double.tryParse(text.trim());
 
   Future<void> _handleSubmit() async {
-    var invoice = _invoiceController.text.trim();
-    var bill = _billController.text.trim();
-    String? iErr;
-
-    if (invoice.isEmpty) {
-      if (bill.isNotEmpty) {
-        invoice = bill;
-        _invoiceController.text = bill;
-      } else {
-        iErr = 'Invoice or Bill number is required';
-      }
-    }
-    if (bill.isEmpty && invoice.isNotEmpty) {
-      bill = invoice;
-      _billController.text = invoice;
-    }
+    final invoice = _invoiceController.text.trim();
+    final bill = _billController.text.trim();
 
     bool hasItemErrors = false;
     for (final item in _items) {
@@ -227,10 +213,10 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
     }
 
     setState(() {
-      _invoiceError = iErr;
+      _invoiceError = null;
     });
 
-    if (iErr != null || hasItemErrors) return;
+    if (hasItemErrors) return;
 
     late final CreateReturnBatchInput? batchInput;
     late final CreateReturnInput? updateInput;
@@ -428,7 +414,7 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
         if (isEditing)
           AppTextField(
             controller: _invoiceController,
-            label: 'Invoice Number *',
+            label: 'Invoice Number (optional)',
             hintText: 'e.g. INV-2026-8812',
             prefixIcon: const Icon(Icons.tag_rounded, size: 20),
             errorText: _invoiceError,
@@ -440,7 +426,7 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
               Expanded(
                 child: AppTextField(
                   controller: _billController,
-                  label: 'Bill Number *',
+                  label: 'Bill Number (optional)',
                   hintText: 'e.g. BILL-4092',
                   prefixIcon: const Icon(Icons.receipt_outlined, size: 20),
                 ),
@@ -449,7 +435,7 @@ class _SubmitReturnScreenState extends State<SubmitReturnScreen> {
               Expanded(
                 child: AppTextField(
                   controller: _invoiceController,
-                  label: 'Invoice Number *',
+                  label: 'Invoice Number (optional)',
                   hintText: 'e.g. INV-2026-8812',
                   prefixIcon: const Icon(Icons.tag_rounded, size: 20),
                   errorText: _invoiceError,
