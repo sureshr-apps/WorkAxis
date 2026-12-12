@@ -198,4 +198,28 @@ class SqlConnectLeavesRepository implements LeavesRepository {
       throw mapBackendError(e, st);
     }
   }
+
+  @override
+  Future<void> deleteFutureLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+  }) async {
+    try {
+      _scope.assertCanDeleteFuture(
+        access,
+        request,
+        activeBranchId: activeBranchId,
+        today: DateTime.now(),
+      );
+      await _remote.deleteFuture(
+        requestId: request.id,
+        activeBranchId: access.user.role == UserRole.branchManager
+            ? activeBranchId ?? access.activeBranch?.branchId
+            : null,
+      );
+    } catch (e, st) {
+      throw mapBackendError(e, st);
+    }
+  }
 }

@@ -103,6 +103,16 @@ class LeavesRemoteDataSource {
     return _map(data.object('leaveRequest'));
   }
 
+  Future<void> deleteFuture({
+    required String requestId,
+    String? activeBranchId,
+  }) async {
+    await _gateway.call('DeleteMyFutureLeaveRequest', {
+      'id': requestId,
+      'activeBranchId': ?activeBranchId,
+    });
+  }
+
   /// The organization's active leave types, in display order.
   Future<List<LeaveTypeOption>> listLeaveTypes() async {
     final data = await _gateway.call('ListLeaveTypes', const {});

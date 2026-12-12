@@ -263,4 +263,11 @@ class _PreviewRepository implements LeavesRepository {
     required LeaveStatus decision,
     String? reviewerNotes,
   }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteFutureLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+  }) => throw UnimplementedError();
 }

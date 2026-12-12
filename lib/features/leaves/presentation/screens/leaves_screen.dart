@@ -9,6 +9,8 @@ import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
 import 'package:workaxis/core/widgets/error_state.dart';
 import 'package:workaxis/core/responsive/responsive_sliver_page.dart';
+import 'package:workaxis/core/time/business_time.dart';
+import 'package:workaxis/core/time/clock.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/access/presentation/controllers/access_controller.dart';
 import 'package:workaxis/features/access/presentation/controllers/branch_context_controller.dart';
@@ -133,6 +135,53 @@ class _LeavesScreenState extends State<LeavesScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDelete(
+    UserAccessContext access,
+    LeaveRequest request,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete leave request?'),
+        content: const Text(
+          'This removes the future leave request and restores any leave days used.',
+        ),
+        actions: [
+          AppButton.outlined(
+            text: 'Cancel',
+            isFullWidth: false,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          AppButton.destructive(
+            text: 'Delete',
+            isFullWidth: false,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final controller = context.read<LeavesController>();
+    final deleted = await controller.deleteFutureLeaveRequest(
+      access: access,
+      activeBranchId: _currentBranchId,
+      request: request,
+    );
+    if (!mounted) return;
+    final message = deleted
+        ? 'Leave request deleted.'
+        : (controller.actionErrorMessage ??
+              'The leave request could not be deleted.');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: deleted ? null : AppColors.statusUrgent,
+        ),
+      );
   }
 
   Future<void> _review(
@@ -315,9 +364,20 @@ class _LeavesScreenState extends State<LeavesScreen> {
                       const SizedBox(height: AppSpacing.sm),
                   itemBuilder: (context, index) {
                     final request = items[index];
+                    final isOwn = request.applicantUid == access.user.id;
                     final ownPending =
-                        request.applicantUid == access.user.id &&
-                        request.status == LeaveStatus.pending;
+                        isOwn && request.status == LeaveStatus.pending;
+                    final today = BusinessTime.today(systemNow);
+                    final ownFutureDeletable =
+                        isOwn &&
+                        (request.status == LeaveStatus.pending ||
+                            request.status == LeaveStatus.approved) &&
+                        DateTime(
+                          request.startDate.year,
+                          request.startDate.month,
+                          request.startDate.day,
+                        ).isAfter(today) &&
+                        (!isManager || request.branchId == _currentBranchId);
                     final canReview =
                         request.status == LeaveStatus.pending &&
                         (role == UserRole.orgAdmin ||
@@ -327,6 +387,9 @@ class _LeavesScreenState extends State<LeavesScreen> {
                       request: request,
                       showApplicant: !isEmployee,
                       isSaving: controller.isSaving,
+                      onDelete: ownFutureDeletable
+                          ? () => _confirmDelete(access, request)
+                          : null,
                       onEdit:
                           ownPending &&
                               (!isManager ||

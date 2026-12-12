@@ -70,4 +70,10 @@ abstract interface class LeavesRepository {
     required LeaveStatus decision,
     String? reviewerNotes,
   });
+
+  Future<void> deleteFutureLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+  });
 }

@@ -258,6 +258,22 @@ class MockLeavesRepository implements LeavesRepository {
     return updated;
   }
 
+  @override
+  Future<void> deleteFutureLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+  }) async {
+    await Future<void>.delayed(delay);
+    _scope.assertCanDeleteFuture(
+      access,
+      request,
+      activeBranchId: activeBranchId,
+      today: _now(),
+    );
+    _dataSource.delete(request.id);
+  }
+
   /// Validates [draft] and returns its (active) leave type.
   LeaveTypeOption _validateDraft(LeaveRequestDraft draft) {
     final type = _dataSource.leaveType(draft.leaveTypeId)?.type;

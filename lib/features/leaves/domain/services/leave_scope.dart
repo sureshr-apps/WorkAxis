@@ -174,4 +174,38 @@ class LeaveScope {
     }
     return branch;
   }
+
+  void assertCanDeleteFuture(
+    UserAccessContext access,
+    LeaveRequest request, {
+    String? activeBranchId,
+    required DateTime today,
+  }) {
+    assertApplicant(access);
+    final organizationId = _requireOrganization(access);
+    if (request.organizationId != organizationId ||
+        request.applicantUid != access.user.id ||
+        request.applicantRole != access.user.role) {
+      throw const AccessDeniedException(
+        'You can only delete your own leave requests.',
+      );
+    }
+    if (access.user.role == UserRole.branchManager &&
+        (activeBranchId ?? access.activeBranch?.branchId) != request.branchId) {
+      throw const BranchAuthorizationException(
+        'Switch to the request branch to delete this leave.',
+      );
+    }
+    final start = DateTime(
+      request.startDate.year,
+      request.startDate.month,
+      request.startDate.day,
+    );
+    final currentDay = DateTime(today.year, today.month, today.day);
+    if (!start.isAfter(currentDay) || request.status == LeaveStatus.rejected) {
+      throw const AccessDeniedException(
+        'Only pending or approved leave starting in the future can be deleted.',
+      );
+    }
+  }
 }

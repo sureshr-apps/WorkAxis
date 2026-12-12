@@ -248,6 +248,62 @@ class LeavesController extends ChangeNotifier
     fallback: 'The leave decision could not be saved.',
   );
 
+  Future<bool> deleteFutureLeaveRequest({
+    required UserAccessContext access,
+    String? activeBranchId,
+    required LeaveRequest request,
+  }) async {
+    final epoch = _epoch;
+    _isSaving = true;
+    _actionErrorMessage = null;
+    notifyListeners();
+    try {
+      await repository.deleteFutureLeaveRequest(
+        access: access,
+        activeBranchId: activeBranchId,
+        request: request,
+      );
+      if (epoch != _epoch) return false;
+      _items = List.unmodifiable(_items.where((e) => e.id != request.id));
+      _total = (_total - 1).clamp(0, _total);
+      _counts = _decrementCount(_counts, request.status);
+      _isSaving = false;
+      notifyListeners();
+      return true;
+    } catch (error, stackTrace) {
+      if (epoch != _epoch) return false;
+      _actionErrorMessage = userMessageFor(
+        error,
+        stackTrace,
+        fallback: 'The leave request could not be deleted.',
+      );
+      _isSaving = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  LeaveStatusCounts _decrementCount(
+    LeaveStatusCounts counts,
+    LeaveStatus status,
+  ) => switch (status) {
+    LeaveStatus.pending => LeaveStatusCounts(
+      pending: (counts.pending - 1).clamp(0, counts.pending),
+      approved: counts.approved,
+      rejected: counts.rejected,
+    ),
+    LeaveStatus.approved => LeaveStatusCounts(
+      pending: counts.pending,
+      approved: (counts.approved - 1).clamp(0, counts.approved),
+      rejected: counts.rejected,
+    ),
+    LeaveStatus.rejected => LeaveStatusCounts(
+      pending: counts.pending,
+      approved: counts.approved,
+      rejected: (counts.rejected - 1).clamp(0, counts.rejected),
+    ),
+  };
+
   /// The organization's active leave types for the leave form. Fetched once
   /// per session (and organization) and shared by concurrent callers; a
   /// failure is not cached, so the next call retries.

@@ -60,6 +60,10 @@ class MockLeavesDataSource {
     }
   }
 
+  void delete(String id) {
+    _requests.removeWhere((item) => item.id == id);
+  }
+
   void _seed() {
     final today = _date(_now());
     final annual = seededLeaveTypes[0].type;

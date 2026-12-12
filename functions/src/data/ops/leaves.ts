@@ -1,6 +1,7 @@
-import { denied, invalid } from "../../errors";
+import { denied, invalid, precondition } from "../../errors";
 import type { Actor } from "../../auth/roles";
 import type { SqlExecutor } from "../../db/executor";
+import { workDateString } from "../../time/workDate";
 import { requireActiveBranch, requireBranchManagerContext, requireRole } from "../authz";
 import { creationKey, idempotentCreate } from "../idempotency";
 import type { OperationContext, OperationRegistry } from "../operation";
@@ -368,6 +369,42 @@ export const leavesOps: OperationRegistry = {
         msg.leaveDecided(status === "approved"));
     }
     return reviewed;
+  },
+
+  DeleteMyFutureLeaveRequest: async ({ db, actor }, vars) => {
+    requireRole(actor, SUBMITTERS);
+    const id = reqId(vars, "id");
+    const organizationId = requireCustomerActor(actor);
+    const activeBranchId = actor.role === "branchManager"
+      ? reqId(vars, "activeBranchId")
+      : undefined;
+    const today = workDateString(new Date());
+    return db.transaction(async (tx) => {
+      if (activeBranchId) await requireAssignedActiveBranch(tx, actor, activeBranchId);
+      const rows = await tx.query<{ id: string }>(
+        `DELETE FROM leave_request
+          WHERE id = $1 AND applicant_uid = $2
+            AND organization_id = $3 AND applicant_role = $4
+            AND ($5::text IS NULL OR branch_id = $5)
+            AND start_date > $6::date
+            AND status IN ('pending', 'approved')
+          RETURNING id`,
+        [
+          id,
+          actor.uid,
+          organizationId,
+          actor.role,
+          activeBranchId ?? null,
+          today,
+        ],
+      );
+      if (!rows[0]) {
+        throw precondition(
+          "Only pending or approved leave requests starting in the future can be deleted.",
+        );
+      }
+      return { deletedId: id };
+    });
   },
 };
 

@@ -15,6 +15,7 @@ class LeaveRequestCard extends StatelessWidget {
     this.showApplicant = false,
     this.showBranch = false,
     this.onEdit,
+    this.onDelete,
     this.onReview,
     this.isSaving = false,
   });
@@ -23,6 +24,7 @@ class LeaveRequestCard extends StatelessWidget {
   final bool showApplicant;
   final bool showBranch;
   final FutureOr<void> Function()? onEdit;
+  final FutureOr<void> Function()? onDelete;
   final FutureOr<void> Function(LeaveStatus)? onReview;
   final bool isSaving;
 
@@ -114,7 +116,7 @@ class LeaveRequestCard extends StatelessWidget {
               ),
             ),
           ],
-          if (onEdit != null || onReview != null) ...[
+          if (onEdit != null || onDelete != null || onReview != null) ...[
             const SizedBox(height: AppSpacing.md),
             SizedBox(
               width: double.infinity,
@@ -123,6 +125,13 @@ class LeaveRequestCard extends StatelessWidget {
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
+                  if (onDelete != null)
+                    AppButton.outlined(
+                      text: 'Delete',
+                      iconData: Icons.delete_outline,
+                      isFullWidth: false,
+                      onPressed: isSaving ? null : onDelete,
+                    ),
                   if (onEdit != null)
                     AppButton.outlined(
                       text: 'Edit pending request',
