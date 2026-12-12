@@ -33,6 +33,9 @@ class GatewayAttendanceLocationProvider implements AttendanceLocationProvider {
         case LocationPermissionState.granted:
           break;
       }
+      if (!await _gateway.isPreciseAccuracyGranted()) {
+        return const LocationPeek(LocationReadiness.permissionBlocked);
+      }
       final fix = await _gateway.currentFix(timeout: timeout);
       return LocationPeek(LocationReadiness.ready, fix);
     } catch (_) {
@@ -74,6 +77,16 @@ class GatewayAttendanceLocationProvider implements AttendanceLocationProvider {
               'Location permission is blocked. Enable it for WorkAxis in '
               'your device or browser settings, then try again.',
         );
+    }
+
+    if (!await _gateway.isPreciseAccuracyGranted()) {
+      throw const LocationException(
+        LocationFailure.approximateOnly,
+        'Approximate location permission only.',
+        userMessage:
+            'Precise location is required. Enable "Precise" location for '
+            'WorkAxis in your device settings, then try again.',
+      );
     }
 
     try {

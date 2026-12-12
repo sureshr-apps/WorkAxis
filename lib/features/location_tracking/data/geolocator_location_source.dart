@@ -42,6 +42,17 @@ class GeolocatorLocationSource implements LocationSource {
     return state == null || state == AppLifecycleState.resumed;
   }
 
+  Future<bool> _isPreciseGranted() async {
+    try {
+      final status = await Geolocator.getLocationAccuracy();
+      return status != LocationAccuracyStatus.reduced;
+    } on UnimplementedError {
+      return true;
+    } on UnsupportedError {
+      return true;
+    }
+  }
+
   @override
   Stream<RawLocationEvent> events() {
     late final StreamController<RawLocationEvent> controller;
@@ -81,7 +92,7 @@ class GeolocatorLocationSource implements LocationSource {
 
     StreamSubscription<Position> open() => Geolocator.getPositionStream(
       locationSettings: AndroidSettings(
-        accuracy: LocationAccuracy.medium,
+        accuracy: LocationAccuracy.high,
         distanceFilter: 0,
         intervalDuration: checkInterval,
         foregroundNotificationConfig: useGeolocatorForegroundService
@@ -114,16 +125,19 @@ class GeolocatorLocationSource implements LocationSource {
             final results = await Future.wait([
               Geolocator.checkPermission(),
               Geolocator.isLocationServiceEnabled(),
+              _isPreciseGranted(),
             ]);
             if (controller.isClosed) return;
             final permission = results[0] as LocationPermission;
             final servicesEnabled = results[1] as bool;
+            final preciseGranted = results[2] as bool;
             final action = LocationConnectionPolicy.decide(
               subscribed: positions != null,
               errored: errored,
               permissionGranted:
-                  permission == LocationPermission.whileInUse ||
-                  permission == LocationPermission.always,
+                  preciseGranted &&
+                  (permission == LocationPermission.whileInUse ||
+                      permission == LocationPermission.always),
               servicesEnabled: servicesEnabled,
               foreground: _isForeground,
             );

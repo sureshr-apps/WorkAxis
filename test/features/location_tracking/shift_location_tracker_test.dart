@@ -234,7 +234,20 @@ void main() {
       await rig.feed(outsideFix);
       await rig.tickFor(11);
       expect(rig.notifier.warnings, hasLength(1));
+      expect(rig.notifier.warnings.single.title, 'You are outside the branch');
     });
+
+    test(
+      'unavailable location warns about location access, not outside branch',
+      () async {
+        await rig.feedFor(const LocationUnavailableEvent(), 11);
+        expect(rig.notifier.warnings, hasLength(1));
+        expect(
+          rig.notifier.warnings.single.title,
+          'Location access unavailable',
+        );
+      },
+    );
   });
 
   group('no server calls except reports and heartbeats', () {

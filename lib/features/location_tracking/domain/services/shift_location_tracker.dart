@@ -5,6 +5,7 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 import 'package:workaxis/core/time/clock.dart';
 import 'package:workaxis/features/location_tracking/domain/models/location_observation.dart';
+import 'package:workaxis/features/location_tracking/domain/models/outside_reason.dart';
 import 'package:workaxis/features/location_tracking/domain/models/pending_report.dart';
 import 'package:workaxis/features/location_tracking/domain/models/report_queue.dart';
 import 'package:workaxis/features/location_tracking/domain/models/tracking_heartbeat.dart';
@@ -357,13 +358,20 @@ class ShiftLocationTracker extends ChangeNotifier implements ShiftTracking {
   Future<void> _showWarning(int minutesUntilAlert) async {
     final state = _state;
     if (state == null) return;
+    final locationOff = state.lastReason == OutsideReason.locationOff;
     try {
       await _notifier.showWarning(
-        title: 'You are outside the branch',
-        body:
-            "You've been outside the branch location for more than "
-            '${state.warningMinutes} minutes. Return to the branch or your '
-            'manager will be alerted in $minutesUntilAlert minutes.',
+        title: locationOff
+            ? 'Location access unavailable'
+            : 'You are outside the branch',
+        body: locationOff
+            ? 'WorkAxis cannot read your location for more than '
+                  '${state.warningMinutes} minutes. Turn on location services '
+                  'or your manager will be alerted in $minutesUntilAlert '
+                  'minutes.'
+            : "You've been outside the branch location for more than "
+                  '${state.warningMinutes} minutes. Return to the branch or '
+                  'your manager will be alerted in $minutesUntilAlert minutes.',
       );
     } catch (error, stackTrace) {
       developer.log(

@@ -20,6 +20,18 @@ class GeolocatorDeviceLocationGateway implements DeviceLocationGateway {
       _map(await Geolocator.requestPermission());
 
   @override
+  Future<bool> isPreciseAccuracyGranted() async {
+    try {
+      final status = await Geolocator.getLocationAccuracy();
+      return status != LocationAccuracyStatus.reduced;
+    } on UnimplementedError {
+      return true;
+    } on UnsupportedError {
+      return true;
+    }
+  }
+
+  @override
   Future<DeviceLocation> currentFix({required Duration timeout}) async {
     final position = await Geolocator.getCurrentPosition(
       locationSettings: LocationSettings(

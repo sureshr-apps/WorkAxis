@@ -106,6 +106,9 @@ enum LocationFailure {
   /// Permission is blocked; only the system settings can re-enable it.
   permissionDeniedForever,
 
+  /// The user granted approximate (coarse) location only; precise GPS is required.
+  approximateOnly,
+
   /// No fix within the deadline.
   timeout,
 

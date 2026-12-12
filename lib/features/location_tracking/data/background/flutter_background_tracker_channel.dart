@@ -37,6 +37,7 @@ class FlutterBackgroundTrackerChannel implements TrackerChannel {
       androidConfiguration: AndroidConfiguration(
         onStart: trackingServiceMain,
         autoStart: false,
+        autoStartOnBoot: true,
         isForegroundMode: true,
         notificationChannelId: notificationChannelId,
         initialNotificationTitle: notificationTitle,

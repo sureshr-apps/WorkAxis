@@ -11,6 +11,7 @@ class _FakeGateway implements DeviceLocationGateway {
   bool serviceEnabled = true;
   LocationPermissionState current = LocationPermissionState.granted;
   LocationPermissionState afterRequest = LocationPermissionState.granted;
+  bool preciseAccuracyGranted = true;
   Object? fixError;
   int requests = 0;
   Duration? lastTimeout;
@@ -26,6 +27,9 @@ class _FakeGateway implements DeviceLocationGateway {
     requests++;
     return afterRequest;
   }
+
+  @override
+  Future<bool> isPreciseAccuracyGranted() async => preciseAccuracyGranted;
 
   @override
   Future<DeviceLocation> currentFix({required Duration timeout}) async {
@@ -101,6 +105,16 @@ void main() {
       expect(peek.fix?.latitude, 12.97);
     });
 
+    test(
+      'reports permissionBlocked when only approximate location is granted',
+      () async {
+        gateway.preciseAccuracyGranted = false;
+        final peek = await provider.peekLocation();
+        expect(peek.readiness, LocationReadiness.permissionBlocked);
+        expect(peek.fix, isNull);
+      },
+    );
+
     test('a failing fix is unavailable, not an exception', () async {
       gateway.fixError = TimeoutException('slow');
       expect(
@@ -114,6 +128,11 @@ void main() {
     gateway.current = LocationPermissionState.denied;
     await provider.currentLocation();
     expect(gateway.requests, 1);
+  });
+
+  test('approximate-only location throws approximateOnly failure', () async {
+    gateway.preciseAccuracyGranted = false;
+    expect(await _failure(provider), LocationFailure.approximateOnly);
   });
 
   test('a declined prompt is a permissionDenied failure', () async {

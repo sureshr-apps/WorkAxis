@@ -13,6 +13,10 @@ abstract interface class DeviceLocationGateway {
 
   Future<LocationPermissionState> requestPermission();
 
+  /// Whether the platform granted precise (fine) location rather than
+  /// approximate-only (coarse) access.
+  Future<bool> isPreciseAccuracyGranted();
+
   /// A fresh high-accuracy fix. May throw `TimeoutException` when no fix
   /// arrives within [timeout].
   Future<DeviceLocation> currentFix({required Duration timeout});

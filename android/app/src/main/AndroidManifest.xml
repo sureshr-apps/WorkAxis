@@ -2,11 +2,11 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.CAMERA"/>
-    <!-- Shift location tracking: geolocator runs its own foreground service
-         (declared by geolocator_android with type "location") so the check
-         keeps running with the screen off. Only "while in use" location is
-         used; ACCESS_BACKGROUND_LOCATION is intentionally not requested. -->
+    <!-- Shift location tracking runs in a foreground service (type "location")
+         and resumes on boot when a shift is active. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
