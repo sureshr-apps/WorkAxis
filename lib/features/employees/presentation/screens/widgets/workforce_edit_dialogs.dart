@@ -8,6 +8,7 @@ import 'package:workaxis/core/widgets/app_date_picker_field.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 import 'package:workaxis/features/employees/domain/models/employee_workforce_history.dart';
 import 'package:workaxis/features/employees/presentation/screens/widgets/weekly_days_off_field.dart';
+import 'package:workaxis/features/employees/presentation/screens/widgets/work_hours_shift_section.dart';
 
 /// A new schedule version entered in [ScheduleEditDialog].
 typedef ScheduleDraft = ({
@@ -106,39 +107,46 @@ class _ScheduleEditDialogState extends State<ScheduleEditDialog> {
     canPop: !_saving,
     child: AlertDialog(
       title: const Text('Add schedule'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _EffectiveFromField(
-              value: _effectiveFrom,
-              firstDate: widget.businessToday,
-              onChanged: _changeEffectiveFrom,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            AppTextField(
-              controller: _dailyHours,
-              label: 'Daily work hours',
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _EffectiveFromField(
+                value: _effectiveFrom,
+                firstDate: widget.businessToday,
+                onChanged: _changeEffectiveFrom,
               ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            AppTextField(
-              controller: _shift,
-              label: 'Shift time',
-              hintText: '09:00 AM - 05:00 PM',
-            ),
-            const SizedBox(height: AppSpacing.md),
-            WeeklyDaysOffField(
-              selectedDays: _weeklyDaysOff.toList()..sort(),
-              onChanged: (days) => setState(() {
-                _weeklyDaysOff = days.toSet();
-                _daysOffEdited = true;
-              }),
-            ),
-            if (_validation != null) _ValidationText(_validation!),
-          ],
+              const SizedBox(height: AppSpacing.md),
+              WorkHoursShiftSection(
+                workHoursController: _dailyHours,
+                shiftHoursController: _shift,
+                initialWorkHours:
+                    scheduleInForceOn(
+                      widget.schedules,
+                      _effectiveFrom,
+                    )?.dailyWorkHours ??
+                    8.0,
+                initialShiftHours:
+                    scheduleInForceOn(
+                      widget.schedules,
+                      _effectiveFrom,
+                    )?.shiftHours ??
+                    '09:00 AM - 05:00 PM',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              WeeklyDaysOffField(
+                selectedDays: _weeklyDaysOff.toList()..sort(),
+                onChanged: (days) => setState(() {
+                  _weeklyDaysOff = days.toSet();
+                  _daysOffEdited = true;
+                }),
+              ),
+              if (_validation != null) _ValidationText(_validation!),
+            ],
+          ),
         ),
       ),
       actions: _dialogActions(

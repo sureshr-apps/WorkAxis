@@ -175,6 +175,8 @@ void main() {
     expect(find.text('Saturday'), findsOneWidget);
 
     // Edit the days off: add Sunday to Saturday.
+    await tester.ensureVisible(find.text('Saturday'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Saturday'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Sunday'));
@@ -184,6 +186,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // A later date change keeps the edited days.
+    await tester.ensureVisible(find.text('Effective from'));
+    await tester.pumpAndSettle();
     await pickEffectiveFrom(tester, '12/01/2026');
     await tester.tap(find.text('Save schedule'));
     await tester.pumpAndSettle();
