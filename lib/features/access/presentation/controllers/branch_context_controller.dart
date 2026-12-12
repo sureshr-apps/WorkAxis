@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:workaxis/core/session/session_scoped.dart';
 import 'package:workaxis/core/state/safe_notifier.dart';
+import 'package:workaxis/features/access/data/active_branch_storage.dart';
 import 'package:workaxis/features/access/domain/models/active_branch_context.dart';
 import 'package:workaxis/features/access/domain/models/branch_summary.dart';
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
@@ -11,6 +14,11 @@ import 'package:workaxis/features/access/domain/models/user_access_context.dart'
 class BranchContextController extends ChangeNotifier
     with SafeNotifier
     implements SessionScoped {
+  BranchContextController({ActiveBranchStorage? storage})
+    : _storage = storage ?? const SharedPreferencesActiveBranchStorage();
+
+  final ActiveBranchStorage _storage;
+  String? _userId;
   ActiveBranchContext? _activeBranch;
   List<BranchSummary> _assignedBranches = const [];
 
@@ -20,6 +28,7 @@ class BranchContextController extends ChangeNotifier
 
   /// Initializes branch context from the resolved access context.
   void initFromAccessContext(UserAccessContext context) {
+    _userId = context.user.id;
     _assignedBranches = context.assignedBranches;
     if (_activeBranch != null) {
       final matching = _assignedBranches.where(
@@ -36,9 +45,26 @@ class BranchContextController extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Initializes branch context and restores a previously selected branch from
+  /// persistent storage when the user has multiple assigned branches.
+  Future<void> restoreForAccessContext(UserAccessContext context) async {
+    initFromAccessContext(context);
+    if (_activeBranch != null || context.activeAssignedBranches.isEmpty) {
+      return;
+    }
+    final savedBranchId = await _storage.read(context.user.id);
+    if (savedBranchId == null || _activeBranch != null) return;
+    final match = context.activeAssignedBranches
+        .where((b) => b.id == savedBranchId)
+        .firstOrNull;
+    if (match == null) return;
+    _activeBranch = ActiveBranchContext.fromBranch(match);
+    notifyListeners();
+  }
+
   /// Sets the active branch for branch-scoped operations.
   ///
-  /// Throws [ArgumentError] if the branch is not active or not in the user's assigned set.
+  /// Returns `false` if the branch is not active or not in the user's assigned set.
   bool selectBranch(BranchSummary branch) {
     if (!branch.isActive) {
       return false;
@@ -49,14 +75,23 @@ class BranchContextController extends ChangeNotifier
     }
 
     _activeBranch = ActiveBranchContext.fromBranch(branch);
+    final userId = _userId;
+    if (userId != null) {
+      unawaited(_storage.write(userId, branch.id));
+    }
     notifyListeners();
     return true;
   }
 
   /// Clears active branch context (upon branch switch or sign out).
   void clear() {
+    final userId = _userId;
+    _userId = null;
     _activeBranch = null;
     _assignedBranches = const [];
+    if (userId != null) {
+      unawaited(_storage.clear(userId));
+    }
     notifyListeners();
   }
 

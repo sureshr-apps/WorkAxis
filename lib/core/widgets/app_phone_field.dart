@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
+import 'package:workaxis/app/theme/app_typography.dart';
 import 'package:workaxis/core/widgets/app_text_field.dart';
 
 class CountryDialCode {
@@ -180,33 +182,50 @@ class _AppPhoneFieldState extends State<AppPhoneField> {
   @override
   Widget build(BuildContext context) {
     final items = _dropdownItems;
+    final codeLabelStyle = AppTypography.labelLarge.copyWith(
+      fontWeight: FontWeight.w500,
+      color: AppColors.onSurface,
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 108,
-          child: DropdownButtonFormField<String>(
-            initialValue: _countryCode,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Code'),
-            selectedItemBuilder: (context) => [
-              for (final item in items)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(item.code, overflow: TextOverflow.ellipsis),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(child: Text('Code', style: codeLabelStyle)),
+              const SizedBox(height: AppSpacing.xs),
+              Semantics(
+                label: 'Country code',
+                child: DropdownButtonFormField<String>(
+                  initialValue: _countryCode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(),
+                  selectedItemBuilder: (context) => [
+                    for (final item in items)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(item.code, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  items: [
+                    for (final item in items)
+                      DropdownMenuItem(
+                        value: item.code,
+                        child: Text(item.label),
+                      ),
+                  ],
+                  onChanged: widget.enabled
+                      ? (code) {
+                          if (code == null || code == _countryCode) return;
+                          setState(() => _countryCode = code);
+                          _pushToExternal();
+                        }
+                      : null,
                 ),
+              ),
             ],
-            items: [
-              for (final item in items)
-                DropdownMenuItem(value: item.code, child: Text(item.label)),
-            ],
-            onChanged: widget.enabled
-                ? (code) {
-                    if (code == null || code == _countryCode) return;
-                    setState(() => _countryCode = code);
-                    _pushToExternal();
-                  }
-                : null,
           ),
         ),
         const SizedBox(width: AppSpacing.sm),

@@ -301,11 +301,6 @@ class _LeavesScreenState extends State<LeavesScreen> {
                 child: _EmptyLeavesState(
                   title: _emptyTitle(controller.statusFilter, ownQueue),
                   subtitle: _emptySubtitle(ownQueue),
-                  onApply: canApply
-                      ? () {
-                          _openForm(access);
-                        }
-                      : null,
                 ),
               )
             else
@@ -400,15 +395,10 @@ class _LeavesScreenState extends State<LeavesScreen> {
 }
 
 class _EmptyLeavesState extends StatelessWidget {
-  const _EmptyLeavesState({
-    required this.title,
-    required this.subtitle,
-    required this.onApply,
-  });
+  const _EmptyLeavesState({required this.title, required this.subtitle});
 
   final String title;
   final String subtitle;
-  final FutureOr<void> Function()? onApply;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -440,14 +430,6 @@ class _EmptyLeavesState extends StatelessWidget {
                 color: AppColors.onSurfaceVariant,
               ),
             ),
-            if (onApply != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              AppButton.secondary(
-                text: 'Apply for leave',
-                iconData: Icons.add,
-                onPressed: onApply,
-              ),
-            ],
           ],
         ),
       ),

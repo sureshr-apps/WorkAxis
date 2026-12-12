@@ -127,9 +127,9 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Verify active branch name and code badge
-        expect(find.text('Downtown Flagship'), findsOneWidget);
-        expect(find.text('BR-101'), findsOneWidget);
+        // Verify branch banner and KPI tiles are removed
+        expect(find.text('Downtown Flagship'), findsNothing);
+        expect(find.text('BR-101'), findsNothing);
 
         // Branch switching belongs in the shared navigation, not the home page.
         expect(find.textContaining('Change'), findsNothing);
@@ -194,7 +194,7 @@ void main() {
       );
 
       await tester.pumpAndSettle();
-      expect(find.text('Downtown Flagship'), findsOneWidget);
+      expect(find.text('Downtown Flagship'), findsNothing);
       expect(find.text("Today's Attendance"), findsOneWidget);
     });
 
@@ -250,7 +250,7 @@ void main() {
       );
 
       await tester.pumpAndSettle();
-      expect(find.text('Downtown Flagship'), findsOneWidget);
+      expect(find.text('Downtown Flagship'), findsNothing);
       expect(find.text("Today's Attendance"), findsOneWidget);
     });
   });

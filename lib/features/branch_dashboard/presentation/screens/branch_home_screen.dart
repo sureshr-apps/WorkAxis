@@ -13,8 +13,6 @@ import 'package:workaxis/features/access/presentation/controllers/branch_context
 import 'package:workaxis/features/access/domain/models/user_access_context.dart';
 import 'package:workaxis/features/branch_dashboard/domain/models/branch_dashboard_summary.dart';
 import 'package:workaxis/features/branch_dashboard/presentation/controllers/branch_dashboard_controller.dart';
-import 'package:workaxis/features/branch_dashboard/presentation/screens/widgets/branch_header_banner.dart';
-import 'package:workaxis/features/branch_dashboard/presentation/screens/widgets/branch_kpi_carousel.dart';
 import 'package:workaxis/features/branch_dashboard/presentation/screens/widgets/branch_manager_self_attendance_card.dart';
 import 'package:workaxis/features/organization_dashboard/presentation/screens/widgets/attention_items_section.dart';
 import 'package:workaxis/shared/widgets/attendance_summary_card.dart';
@@ -99,8 +97,6 @@ class _BranchHomeScreenState extends State<BranchHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  BranchHeaderBanner(activeBranch: activeBranch),
-                  const SizedBox(height: AppSpacing.lg),
                   if (controller.isLoading)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 64.0),
@@ -159,8 +155,6 @@ class _BranchDashboardBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        BranchKpiCarousel(summary: summary),
-        const SizedBox(height: AppSpacing.xl),
         if (access != null)
           BranchManagerSelfAttendanceCard(
             key: ValueKey('$activeBranchId-$attendancePolicyRevision'),

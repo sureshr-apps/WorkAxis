@@ -50,11 +50,12 @@ class _AccessVerificationScreenState extends State<AccessVerificationScreen> {
 
     if (success && accessController.accessContext != null) {
       final contextObj = accessController.accessContext!;
-      branchController.initFromAccessContext(contextObj);
+      await branchController.restoreForAccessContext(contextObj);
+      if (!mounted) return;
 
       _navigateAfterResolution(
         contextObj.user.role,
-        contextObj.requiresBranchSelection,
+        !branchController.hasActiveBranch,
       );
     }
   }
@@ -93,10 +94,11 @@ class _AccessVerificationScreenState extends State<AccessVerificationScreen> {
 
     if (success && accessController.accessContext != null) {
       final contextObj = accessController.accessContext!;
-      branchController.initFromAccessContext(contextObj);
+      await branchController.restoreForAccessContext(contextObj);
+      if (!mounted) return;
       _navigateAfterResolution(
         contextObj.user.role,
-        contextObj.requiresBranchSelection,
+        !branchController.hasActiveBranch,
       );
     }
   }
