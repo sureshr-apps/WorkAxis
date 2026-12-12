@@ -314,28 +314,52 @@ class _PayslipsScreenState extends State<PayslipsScreen> {
                       color: AppColors.surfaceContainerLow,
                       borderRadius: AppSpacing.roundedMd,
                     ),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: double.infinity,
                       child: SegmentedButton<_PayslipTab>(
                         showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                          ),
+                        ),
                         segments: [
                           if (role != UserRole.orgAdmin)
                             const ButtonSegment(
                               value: _PayslipTab.mine,
-                              label: Text('My payslips'),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'My payslips',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              ),
                               icon: Icon(Icons.person_outline),
                             ),
                           const ButtonSegment(
                             value: _PayslipTab.employee,
-                            label: Text('Employee payslip'),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Employee payslip',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
+                            ),
                             icon: Icon(Icons.groups_outlined),
                           ),
                           ButtonSegment(
                             value: _PayslipTab.summary,
-                            label: Text(
-                              role == UserRole.orgAdmin
-                                  ? 'All branches'
-                                  : 'Branch summary',
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                role == UserRole.orgAdmin
+                                    ? 'All branches'
+                                    : 'Branch summary',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
                             ),
                             icon: const Icon(Icons.summarize_outlined),
                           ),
