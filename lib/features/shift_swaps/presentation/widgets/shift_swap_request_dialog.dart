@@ -230,17 +230,26 @@ class _ShiftSwapRequestDialogState extends State<_ShiftSwapRequestDialog> {
         ),
       ),
       actions: [
-        AppButton.outlined(
-          text: 'Cancel',
-          onPressed: _submitting
-              ? null
-              : () => Navigator.of(context).pop(false),
-        ),
-        AppButton.primary(
-          text: _submitting ? 'Sending...' : 'Send Request',
-          onPressed: _submitting || _loadingPeers || _peers.isEmpty
-              ? null
-              : _submit,
+        Row(
+          children: [
+            Expanded(
+              child: AppButton.outlined(
+                text: 'Cancel',
+                onPressed: _submitting
+                    ? null
+                    : () => Navigator.of(context).pop(false),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: AppButton.primary(
+                text: _submitting ? 'Sending...' : 'Send',
+                onPressed: _submitting || _loadingPeers || _peers.isEmpty
+                    ? null
+                    : _submit,
+              ),
+            ),
+          ],
         ),
       ],
     );

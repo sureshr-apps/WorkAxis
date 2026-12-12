@@ -73,7 +73,7 @@ void main() {
     expect(find.textContaining('Asha Rao'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'Need afternoon shift');
-    await tester.tap(find.text('Send Request'));
+    await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
     expect(find.text('Shift swap request sent.'), findsOneWidget);
