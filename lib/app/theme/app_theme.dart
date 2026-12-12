@@ -148,6 +148,11 @@ abstract final class AppTheme {
         thickness: 1,
         space: 1,
       ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: AppColors.primary,
+        foregroundColor: AppColors.onPrimary,
+        shape: CircleBorder(),
+      ),
     );
   }
 }

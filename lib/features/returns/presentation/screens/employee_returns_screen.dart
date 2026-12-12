@@ -5,7 +5,6 @@ import 'package:workaxis/app/routing/app_routes.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/responsive/responsive_sliver_page.dart';
-import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
 import 'package:workaxis/core/widgets/kpi/app_kpi_card.dart';
 import 'package:workaxis/core/widgets/kpi/responsive_kpi_section.dart';
@@ -63,6 +62,12 @@ class _EmployeeReturnsScreenState extends State<EmployeeReturnsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: FloatingActionButton(
+        onPressed: _openSubmit,
+        tooltip: 'Submit Return',
+        shape: const CircleBorder(),
+        child: const Icon(Icons.add),
+      ),
       body: SafeArea(
         child: ResponsiveSliverPage(
           onRefresh: _loadData,
@@ -72,11 +77,6 @@ class _EmployeeReturnsScreenState extends State<EmployeeReturnsScreen> {
                 eyebrow: 'Self Service Operations',
                 title: 'My Returns',
                 subtitle: 'Submit returned products with proof of purchase and track status.',
-                action: AppButton.responsive(
-                  text: 'Submit Return',
-                  iconData: Icons.add,
-                  onPressed: _openSubmit,
-                ),
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),

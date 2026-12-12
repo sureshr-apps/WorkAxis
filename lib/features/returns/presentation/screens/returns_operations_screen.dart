@@ -5,7 +5,6 @@ import 'package:workaxis/app/routing/app_routes.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/core/responsive/responsive_sliver_page.dart';
-import 'package:workaxis/core/widgets/app_button.dart';
 import 'package:workaxis/core/widgets/app_page_header.dart';
 import 'package:workaxis/core/widgets/kpi/app_kpi_card.dart';
 import 'package:workaxis/core/widgets/kpi/responsive_kpi_section.dart';
@@ -93,6 +92,14 @@ class _ReturnsOperationsScreenState extends State<ReturnsOperationsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: isManager
+          ? FloatingActionButton(
+              onPressed: _openSubmit,
+              tooltip: 'Record Return',
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: SafeArea(
         child: ResponsiveSliverPage(
           onRefresh: _loadData,
@@ -106,13 +113,6 @@ class _ReturnsOperationsScreenState extends State<ReturnsOperationsScreen> {
                 subtitle: isManager
                     ? 'Review and verify return requests for ${branchName ?? 'the active branch'}.'
                     : 'Verify customer and inventory return requests across all branches.',
-                action: isManager
-                    ? AppButton.responsive(
-                        text: 'Record Return',
-                        iconData: Icons.add_circle_outline,
-                        onPressed: _openSubmit,
-                      )
-                    : null,
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),

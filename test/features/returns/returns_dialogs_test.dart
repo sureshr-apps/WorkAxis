@@ -220,7 +220,7 @@ void main() {
     (tester) async {
       await pump(tester, role: UserRole.employee, router: _employeeRouter());
 
-      await tester.tap(find.text('Submit Return'));
+      await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
       expect(find.byType(SubmitReturnScreen), findsOneWidget);
 
@@ -268,7 +268,7 @@ void main() {
   ) async {
     await pump(tester, role: UserRole.employee, router: _employeeRouter());
 
-    await tester.tap(find.text('Submit Return'));
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     expect(find.byType(SubmitReturnScreen), findsOneWidget);
     expect(find.textContaining('OCR'), findsNothing);

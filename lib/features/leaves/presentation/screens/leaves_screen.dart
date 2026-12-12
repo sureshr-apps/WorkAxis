@@ -222,6 +222,14 @@ class _LeavesScreenState extends State<LeavesScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: canApply
+          ? FloatingActionButton(
+              onPressed: controller.isSaving ? null : () => _openForm(access),
+              tooltip: 'Apply for leave',
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: SafeArea(
         child: ResponsiveSliverPage(
           onRefresh: () => _load(force: true),
@@ -239,17 +247,6 @@ class _LeavesScreenState extends State<LeavesScreen> {
                     : isManager
                     ? 'Review employee leave for ${activeBranchName ?? 'the active branch'} and track your own applications.'
                     : 'Review and track leave requests across your organization.',
-                action: canApply
-                    ? AppButton.responsive(
-                        text: 'Apply for leave',
-                        iconData: Icons.add,
-                        onPressed: controller.isSaving
-                            ? null
-                            : () {
-                                _openForm(access);
-                              },
-                      )
-                    : null,
               ),
             ),
             if (isManager)

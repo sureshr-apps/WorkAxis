@@ -205,7 +205,7 @@ void main() {
         await pumpEmployeeReturnsScreen(tester, width: 390, height: 844);
 
         expect(find.text('My Returns'), findsOneWidget);
-        expect(find.text('Submit Return'), findsOneWidget);
+        expect(find.byType(FloatingActionButton), findsOneWidget);
         expect(find.byType(ReturnCardItem), findsWidgets);
         expect(tester.takeException(), isNull);
       },
@@ -215,7 +215,7 @@ void main() {
       await pumpEmployeeReturnsScreen(tester, width: 768, height: 1024);
 
       expect(find.text('My Returns'), findsOneWidget);
-      expect(find.text('Submit Return'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
       expect(find.byType(ReturnCardItem), findsWidgets);
       expect(tester.takeException(), isNull);
     });
