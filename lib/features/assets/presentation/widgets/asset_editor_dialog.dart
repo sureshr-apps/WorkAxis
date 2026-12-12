@@ -199,14 +199,11 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
               ),
               const SizedBox(height: AppSpacing.md),
               if (widget.fixedBranchId == null)
-                DropdownButtonFormField<String>(
-                  key: ValueKey(_branchId),
-                  initialValue: _branchId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Outlet',
-                    errorText: _branchError,
-                  ),
+                _LabeledDropdown<String>(
+                  label: 'Outlet',
+                  fieldKey: ValueKey(_branchId),
+                  value: _branchId,
+                  errorText: _branchError,
                   items: [
                     for (final branch in _availableBranches)
                       DropdownMenuItem(
@@ -249,16 +246,13 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
                       : _chooseAssignee,
                 )
               else
-                DropdownButtonFormField<String>(
-                  key: ValueKey(_branchId),
-                  initialValue: _employeeId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: widget.canAssignManagers
-                        ? 'Employee or Branch Manager'
-                        : 'Employee',
-                    errorText: _employeeError,
-                  ),
+                _LabeledDropdown<String>(
+                  label: widget.canAssignManagers
+                      ? 'Employee or Branch Manager'
+                      : 'Employee',
+                  fieldKey: ValueKey(_branchId),
+                  value: _employeeId,
+                  errorText: _employeeError,
                   items: [
                     for (final employee in employees)
                       DropdownMenuItem(
@@ -279,10 +273,9 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
                   ),
                 ),
               const SizedBox(height: AppSpacing.md),
-              DropdownButtonFormField<AssetStatus>(
-                initialValue: _status,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Status'),
+              _LabeledDropdown<AssetStatus>(
+                label: 'Status',
+                value: _status,
                 items: [
                   for (final status in AssetStatus.values)
                     DropdownMenuItem(value: status, child: Text(status.label)),
@@ -422,6 +415,55 @@ class _AssetEditorDialogState extends State<AssetEditorDialog> {
     });
     if (saved) Navigator.of(context).pop();
   }
+}
+
+class _LabeledDropdown<T> extends StatelessWidget {
+  const _LabeledDropdown({
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.fieldKey,
+    this.errorText,
+    this.hint,
+  });
+
+  final String label;
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final Key? fieldKey;
+  final String? errorText;
+  final Widget? hint;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        label,
+        style: AppTypography.labelLarge.copyWith(
+          fontWeight: FontWeight.w500,
+          color: AppColors.onSurface,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.xs),
+      DropdownButtonFormField<T>(
+        key: fieldKey,
+        initialValue: value,
+        isExpanded: true,
+        style: AppTypography.bodyMedium.copyWith(color: AppColors.onSurface),
+        icon: const Icon(
+          Icons.keyboard_arrow_down_rounded,
+          color: AppColors.onSurfaceVariant,
+        ),
+        decoration: InputDecoration(errorText: errorText),
+        items: items,
+        onChanged: onChanged,
+        hint: hint,
+      ),
+    ],
+  );
 }
 
 class _FixedScopeField extends StatelessWidget {
