@@ -339,18 +339,36 @@ class _OrganizationSettingsScreenState
               const SizedBox(height: AppSpacing.sm),
               SegmentedButton<LateCheckInPolicy>(
                 showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                  ),
+                ),
                 segments: const [
                   ButtonSegment(
                     value: LateCheckInPolicy.ignore,
-                    label: Text('Flexible'),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Flexible', maxLines: 1, softWrap: false),
+                    ),
                   ),
                   ButtonSegment(
                     value: LateCheckInPolicy.markLate,
-                    label: Text('Mark late'),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Mark late', maxLines: 1, softWrap: false),
+                    ),
                   ),
                   ButtonSegment(
                     value: LateCheckInPolicy.block,
-                    label: Text('Block check-in'),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Block check-in',
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
                   ),
                 ],
                 selected: {_lateCheckInPolicy},
