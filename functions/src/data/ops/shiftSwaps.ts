@@ -2,7 +2,7 @@ import { conflict, denied, invalid, precondition } from "../../errors";
 import type { Actor } from "../../auth/roles";
 import type { SqlExecutor } from "../../db/executor";
 import { loadScheduleSpans } from "../../attendance/attendanceStore";
-import { addDays, parseShiftHours, shiftOn, type ShiftWindow } from "../../attendance/shiftWindow";
+import { addDays, parseShiftHours, scheduleOn, shiftOn, type ShiftWindow } from "../../attendance/shiftWindow";
 import { workDateStart, workDateString } from "../../time/workDate";
 import { requireManagedBranch, requireRole } from "../authz";
 import { creationKey, idempotentCreate } from "../idempotency";
@@ -83,8 +83,6 @@ interface MemberProfile {
   role: "employee" | "branchManager";
   branchId: string;
   branchName: string;
-  shiftHours: string | null;
-  dailyWorkHours: number | string | null;
 }
 
 function organizationOf(actor: Actor): string {
@@ -144,12 +142,10 @@ async function findMemberProfile(
   return selectOne<MemberProfile>(
     db,
     `SELECT m.id AS "memberId", m.auth_uid AS uid, m.full_name AS "fullName",
-            m.role, b.id AS "branchId", b.name AS "branchName",
-            ep.shift_hours AS "shiftHours", ep.daily_work_hours AS "dailyWorkHours"
+            m.role, b.id AS "branchId", b.name AS "branchName"
        FROM organization_member m
        JOIN user_branch_assignment uba ON uba.member_id = m.id
        JOIN branch b ON b.id = uba.branch_id
-       LEFT JOIN employee_profile ep ON ep.member_id = m.id
       WHERE m.organization_id = $1 AND ${filter} AND m.status = 'active'
         AND m.role IN ('employee', 'branchManager')
       ORDER BY b.name ASC
@@ -256,10 +252,8 @@ async function resolveScheduledShift(
   if (!window) {
     throw precondition(`${member.fullName} is not scheduled to work on ${workDate}.`);
   }
-  const activeSpan = spans.find(
-    (s) => s.effectiveFrom <= workDate && (!s.effectiveTo || workDate < s.effectiveTo),
-  );
-  const shiftHours = activeSpan?.shiftHours ?? member.shiftHours;
+  const activeSpan = scheduleOn(spans, workDate);
+  const shiftHours = activeSpan?.shiftHours ?? null;
   if (!shiftHours) {
     throw precondition(`${member.fullName} has no configured shift hours.`);
   }
@@ -335,12 +329,10 @@ const listShiftSwapPeers = async (ctx: OperationContext, vars: Row) => {
   const rows = await ctx.db.query<MemberProfile>(
     `SELECT DISTINCT ON (m.id)
             m.id AS "memberId", m.auth_uid AS uid, m.full_name AS "fullName",
-            m.role, b.id AS "branchId", b.name AS "branchName",
-            ep.shift_hours AS "shiftHours", ep.daily_work_hours AS "dailyWorkHours"
+            m.role, b.id AS "branchId", b.name AS "branchName"
        FROM organization_member m
        JOIN user_branch_assignment uba ON uba.member_id = m.id
        JOIN branch b ON b.id = uba.branch_id
-       LEFT JOIN employee_profile ep ON ep.member_id = m.id
       WHERE m.organization_id = $1
         AND m.role = $2
         AND m.status = 'active'
@@ -355,7 +347,7 @@ const listShiftSwapPeers = async (ctx: OperationContext, vars: Row) => {
     const spans = await loadScheduleSpans(ctx.db, candidate.memberId, workDate);
     const window = shiftOn(spans, workDate);
     if (!window) continue;
-    const shiftHours = candidate.shiftHours;
+    const shiftHours = scheduleOn(spans, workDate)?.shiftHours ?? null;
     if (!shiftHours || shiftHours === mySchedule.shiftHours) continue;
     peers.push({
       memberId: candidate.memberId,
