@@ -39,6 +39,15 @@ function futureDate(daysAhead = 2): string {
 interface Setup {
   peerRole?: "employee" | "branchManager";
   peerShiftHours?: string;
+  requesterBranches?: Array<{ id: string; name: string }>;
+  peerBranches?: Array<{ id: string; name: string }>;
+  extraPeers?: Array<{
+    memberId: string;
+    uid: string;
+    fullName: string;
+    role: "employee" | "branchManager";
+    branches: Array<{ id: string; name: string }>;
+  }>;
   leaveConflict?: boolean;
   overtimeConflict?: boolean;
   storedSwap?: Record<string, unknown>;
@@ -47,37 +56,75 @@ interface Setup {
 function makeDb(setup: Setup = {}): FakeDb {
   const peerRole = setup.peerRole ?? "employee";
   const peerShift = setup.peerShiftHours ?? "02:00 PM - 10:00 PM";
+  const requesterBranches = setup.requesterBranches ?? [
+    { id: "b1", name: "South Branch" },
+  ];
+  const peerBranches = setup.peerBranches ?? [
+    { id: "b1", name: "South Branch" },
+  ];
+  const extraPeers = setup.extraPeers ?? [];
   return new FakeDb().whenCall((c) => {
     const sql = sqlOf(c);
     if (sql.includes("from organization_member m join user_branch_assignment")) {
-      const key = String(c.params[1] ?? "");
-      if (key === "emp-a" || key === "m-a") {
+      if (sql.includes("and m.id <> $3")) {
         return [
-          {
-            memberId: "m-a",
-            uid: "emp-a",
-            fullName: "Aarav",
-            role: "employee",
-            branchId: "b1",
-            branchName: "South Branch",
-            shiftHours: "06:00 AM - 02:00 PM",
-            dailyWorkHours: 8,
-          },
-        ];
-      }
-      if (key === "emp-b" || key === "m-b") {
-        return [
-          {
+          ...peerBranches.map((b) => ({
             memberId: "m-b",
             uid: "emp-b",
             fullName: "Diya",
             role: peerRole,
-            branchId: "b2",
-            branchName: "North Branch",
-            shiftHours: peerShift,
-            dailyWorkHours: 8,
-          },
+            branchId: b.id,
+            branchName: b.name,
+          })),
+          ...extraPeers.flatMap((p) =>
+            p.branches.map((b) => ({
+              memberId: p.memberId,
+              uid: p.uid,
+              fullName: p.fullName,
+              role: p.role,
+              branchId: b.id,
+              branchName: b.name,
+            })),
+          ),
         ];
+      }
+      const key = String(c.params[1] ?? "");
+      if (key === "emp-a" || key === "m-a") {
+        return requesterBranches.map((b) => ({
+          memberId: "m-a",
+          uid: "emp-a",
+          fullName: "Aarav",
+          role: "employee",
+          branchId: b.id,
+          branchName: b.name,
+          shiftHours: "06:00 AM - 02:00 PM",
+          dailyWorkHours: 8,
+        }));
+      }
+      if (key === "emp-b" || key === "m-b") {
+        return peerBranches.map((b) => ({
+          memberId: "m-b",
+          uid: "emp-b",
+          fullName: "Diya",
+          role: peerRole,
+          branchId: b.id,
+          branchName: b.name,
+          shiftHours: peerShift,
+          dailyWorkHours: 8,
+        }));
+      }
+      const extra = extraPeers.find((p) => p.uid === key || p.memberId === key);
+      if (extra) {
+        return extra.branches.map((b) => ({
+          memberId: extra.memberId,
+          uid: extra.uid,
+          fullName: extra.fullName,
+          role: extra.role,
+          branchId: b.id,
+          branchName: b.name,
+          shiftHours: peerShift,
+          dailyWorkHours: 8,
+        }));
       }
       return [];
     }
@@ -176,7 +223,7 @@ describe("shift swaps", () => {
     );
   });
 
-  it("allows cross-branch same-role swap creation and peer acceptance without manager approval", async () => {
+  it("allows shared-branch same-role swap creation and peer acceptance without manager approval", async () => {
     const workDate = futureDate();
     const pendingSwap = {
       id: "sw-1",
@@ -275,6 +322,76 @@ describe("shift swaps", () => {
       sqlOf(c).includes("update shift_swap_request"),
     )!;
     assert.match(managerUpdate.sql, /status = 'approved'/);
+  });
+
+  it("rejects swapping with a colleague who does not share an active branch", async () => {
+    const workDate = futureDate();
+    const db = makeDb({
+      requesterBranches: [{ id: "b1", name: "South Branch" }],
+      peerBranches: [{ id: "b2", name: "North Branch" }],
+    });
+    const listResult = (await run(db, employeeA, "ListShiftSwapPeers", {
+      workDate,
+    })) as { peers: Array<Record<string, unknown>> };
+    assert.equal(listResult.peers.length, 0);
+
+    await assert.rejects(
+      run(db, employeeA, "CreateShiftSwapRequest", {
+        workDate,
+        peerMemberId: "m-b",
+        reason: "Different branch",
+      }),
+      code("permission-denied"),
+    );
+  });
+
+  it("allows swapping when requester has [b1, b2] and peer has [b1], while excluding [b3]", async () => {
+    const workDate = futureDate();
+    const db = makeDb({
+      requesterBranches: [
+        { id: "b1", name: "South Branch" },
+        { id: "b2", name: "North Branch" },
+      ],
+      peerBranches: [{ id: "b1", name: "South Branch" }],
+      extraPeers: [
+        {
+          memberId: "m-c",
+          uid: "emp-c",
+          fullName: "Kabir",
+          role: "employee",
+          branches: [{ id: "b3", name: "East Branch" }],
+        },
+      ],
+      storedSwap: {
+        id: "sw-1",
+        requesterBranchId: "b1",
+        requesterBranchName: "South Branch",
+        peerBranchId: "b1",
+        peerBranchName: "South Branch",
+      },
+    });
+    const listResult = (await run(db, employeeA, "ListShiftSwapPeers", {
+      workDate,
+    })) as { peers: Array<Record<string, unknown>> };
+    assert.equal(listResult.peers.length, 1);
+    assert.equal(listResult.peers[0].memberId, "m-b");
+    assert.equal(listResult.peers[0].branchId, "b1");
+
+    const created = (await run(db, employeeA, "CreateShiftSwapRequest", {
+      workDate,
+      peerMemberId: "m-b",
+      reason: "Shared branch swap",
+    })) as { shiftSwap: Record<string, unknown> };
+    assert.equal(created.shiftSwap.id, "sw-1");
+
+    await assert.rejects(
+      run(db, employeeA, "CreateShiftSwapRequest", {
+        workDate,
+        peerMemberId: "m-c",
+        reason: "No shared branch",
+      }),
+      code("permission-denied"),
+    );
   });
 
   it("applies approved shift swap overrides in loadScheduleSpans and resolveShift", async () => {

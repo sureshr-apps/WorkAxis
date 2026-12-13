@@ -76,6 +76,11 @@ interface SwapRow extends Row {
   status: string;
 }
 
+interface BranchRef {
+  id: string;
+  name: string;
+}
+
 interface MemberProfile {
   memberId: string;
   uid: string;
@@ -83,6 +88,21 @@ interface MemberProfile {
   role: "employee" | "branchManager";
   branchId: string;
   branchName: string;
+}
+
+interface MemberWithBranches {
+  memberId: string;
+  uid: string;
+  fullName: string;
+  role: "employee" | "branchManager";
+  branches: BranchRef[];
+}
+
+function sharedBranchOf(
+  a: MemberWithBranches,
+  b: MemberWithBranches,
+): BranchRef | undefined {
+  return a.branches.find((ab) => b.branches.some((bb) => bb.id === ab.id));
 }
 
 function organizationOf(actor: Actor): string {
@@ -132,15 +152,14 @@ async function priorSwap(db: SqlExecutor, key: string) {
   return shiftSwap ? { fingerprint: prior.fingerprint, result: { shiftSwap } } : null;
 }
 
-async function findMemberProfile(
+async function findMemberWithBranches(
   db: SqlExecutor,
   organizationId: string,
   by: { uid?: string; memberId?: string },
-): Promise<MemberProfile | null> {
+): Promise<MemberWithBranches | null> {
   const filter = by.uid ? "m.auth_uid = $2" : "m.id = $2";
   const value = by.uid ?? by.memberId ?? "";
-  return selectOne<MemberProfile>(
-    db,
+  const rows = await db.query<MemberProfile>(
     `SELECT m.id AS "memberId", m.auth_uid AS uid, m.full_name AS "fullName",
             m.role, b.id AS "branchId", b.name AS "branchName"
        FROM organization_member m
@@ -148,10 +167,19 @@ async function findMemberProfile(
        JOIN branch b ON b.id = uba.branch_id
       WHERE m.organization_id = $1 AND ${filter} AND m.status = 'active'
         AND m.role IN ('employee', 'branchManager')
-      ORDER BY b.name ASC
-      LIMIT 1`,
+        AND b.status = 'active'
+      ORDER BY b.name ASC`,
     [organizationId, value],
   );
+  if (rows.length === 0) return null;
+  const first = rows[0];
+  return {
+    memberId: first.memberId,
+    uid: first.uid,
+    fullName: first.fullName,
+    role: first.role,
+    branches: rows.map((r) => ({ id: r.branchId, name: r.branchName })),
+  };
 }
 
 function windowFromShiftHours(date: string, shiftHours: string, dailyHours: number): ShiftWindow {
@@ -245,7 +273,7 @@ async function checkMemberConflicts(
 
 async function resolveScheduledShift(
   db: SqlExecutor,
-  member: MemberProfile,
+  member: { memberId: string; fullName: string },
   workDate: string,
 ): Promise<{ shiftHours: string; dailyHours: number; window: ShiftWindow }> {
   const spans = await loadScheduleSpans(db, member.memberId, workDate);
@@ -322,14 +350,13 @@ const listShiftSwapPeers = async (ctx: OperationContext, vars: Row) => {
     throw precondition("Shift swaps are not enabled for this organization.");
   }
   const workDate = reqWorkDate(vars.workDate);
-  const me = await findMemberProfile(ctx.db, orgId, { uid: ctx.actor.uid });
+  const me = await findMemberWithBranches(ctx.db, orgId, { uid: ctx.actor.uid });
   if (!me) throw denied("Your organization profile could not be found.");
 
   const mySchedule = await resolveScheduledShift(ctx.db, me, workDate);
 
   const rows = await ctx.db.query<MemberProfile>(
-    `SELECT DISTINCT ON (m.id)
-            m.id AS "memberId", m.auth_uid AS uid, m.full_name AS "fullName",
+    `SELECT m.id AS "memberId", m.auth_uid AS uid, m.full_name AS "fullName",
             m.role, b.id AS "branchId", b.name AS "branchName"
        FROM organization_member m
        JOIN user_branch_assignment uba ON uba.member_id = m.id
@@ -343,8 +370,26 @@ const listShiftSwapPeers = async (ctx: OperationContext, vars: Row) => {
     [orgId, me.role, me.memberId],
   );
 
+  const candidatesById = new Map<string, MemberWithBranches>();
+  for (const r of rows) {
+    const existing = candidatesById.get(r.memberId);
+    if (existing) {
+      existing.branches.push({ id: r.branchId, name: r.branchName });
+    } else {
+      candidatesById.set(r.memberId, {
+        memberId: r.memberId,
+        uid: r.uid,
+        fullName: r.fullName,
+        role: r.role,
+        branches: [{ id: r.branchId, name: r.branchName }],
+      });
+    }
+  }
+
   const peers: Row[] = [];
-  for (const candidate of rows) {
+  for (const candidate of candidatesById.values()) {
+    const shared = sharedBranchOf(me, candidate);
+    if (!shared) continue;
     const spans = await loadScheduleSpans(ctx.db, candidate.memberId, workDate);
     const window = shiftOn(spans, workDate);
     if (!window) continue;
@@ -355,8 +400,8 @@ const listShiftSwapPeers = async (ctx: OperationContext, vars: Row) => {
       uid: candidate.uid,
       fullName: candidate.fullName,
       role: candidate.role,
-      branchId: candidate.branchId,
-      branchName: candidate.branchName,
+      branchId: shared.id,
+      branchName: shared.name,
       shiftHours,
       dailyHours: window.scheduledHours,
     });
@@ -385,16 +430,20 @@ const createShiftSwapRequest = async (ctx: OperationContext, vars: Row) => {
   const peerMemberId = reqId(vars, "peerMemberId");
   const reason = reqReason(vars.reason);
 
-  const requester = await findMemberProfile(ctx.db, orgId, { uid: ctx.actor.uid });
+  const requester = await findMemberWithBranches(ctx.db, orgId, { uid: ctx.actor.uid });
   if (!requester) throw denied("Your organization profile could not be found.");
   if (requester.memberId === peerMemberId) {
     throw invalid("You cannot swap a shift with yourself.");
   }
 
-  const peer = await findMemberProfile(ctx.db, orgId, { memberId: peerMemberId });
+  const peer = await findMemberWithBranches(ctx.db, orgId, { memberId: peerMemberId });
   if (!peer) throw invalid("Selected colleague is not active in this organization.");
   if (peer.role !== requester.role) {
     throw denied("Shift swaps are only allowed between members with the same role.");
+  }
+  const sharedBranch = sharedBranchOf(requester, peer);
+  if (!sharedBranch) {
+    throw denied("Shift swaps are only allowed between colleagues who share access to the same branch.");
   }
 
   const [reqShift, peerShift] = await Promise.all([
@@ -446,16 +495,16 @@ const createShiftSwapRequest = async (ctx: OperationContext, vars: Row) => {
           ["requester_uid", requester.uid],
           ["requester_name", requester.fullName],
           ["requester_role", requester.role],
-          ["requester_branch_id", requester.branchId],
-          ["requester_branch_name", requester.branchName],
+          ["requester_branch_id", sharedBranch.id],
+          ["requester_branch_name", sharedBranch.name],
           ["requester_shift_hours", reqShift.shiftHours],
           ["requester_daily_hours", reqShift.dailyHours],
           ["peer_member_id", peer.memberId],
           ["peer_uid", peer.uid],
           ["peer_name", peer.fullName],
           ["peer_role", peer.role],
-          ["peer_branch_id", peer.branchId],
-          ["peer_branch_name", peer.branchName],
+          ["peer_branch_id", sharedBranch.id],
+          ["peer_branch_name", sharedBranch.name],
           ["peer_shift_hours", peerShift.shiftHours],
           ["peer_daily_hours", peerShift.dailyHours],
           ["reason", reason],
@@ -535,6 +584,14 @@ const respondShiftSwapByPeer = async (ctx: OperationContext, vars: Row) => {
       msg.shiftSwapPeerDeclined(existing.peerName, existing.workDate, id),
     );
     return { shiftSwap: (await loadSwap(ctx.db, id))! };
+  }
+
+  const [requesterProfile, peerProfile] = await Promise.all([
+    findMemberWithBranches(ctx.db, orgId, { memberId: existing.requesterMemberId }),
+    findMemberWithBranches(ctx.db, orgId, { memberId: existing.peerMemberId }),
+  ]);
+  if (!requesterProfile || !peerProfile || !sharedBranchOf(requesterProfile, peerProfile)) {
+    throw denied("Shift swaps are only allowed between colleagues who share access to the same branch.");
   }
 
   const peerWindow = windowFromShiftHours(
@@ -704,6 +761,14 @@ const reviewShiftSwapByManager = async (ctx: OperationContext, vars: Row) => {
       ),
     ]);
     return { shiftSwap: (await loadSwap(ctx.db, id))! };
+  }
+
+  const [requesterProfile, peerProfile] = await Promise.all([
+    findMemberWithBranches(ctx.db, orgId, { memberId: existing.requesterMemberId }),
+    findMemberWithBranches(ctx.db, orgId, { memberId: existing.peerMemberId }),
+  ]);
+  if (!requesterProfile || !peerProfile || !sharedBranchOf(requesterProfile, peerProfile)) {
+    throw denied("Shift swaps are only allowed between colleagues who share access to the same branch.");
   }
 
   const peerWindow = windowFromShiftHours(
