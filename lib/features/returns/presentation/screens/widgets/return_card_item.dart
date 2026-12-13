@@ -76,12 +76,14 @@ class ReturnCardItem extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  AppButton.outlined(
-                    text: canReview ? 'Review' : 'Details',
-                    isFullWidth: false,
-                    onPressed: canReview ? (onReview ?? onTap) : onTap,
-                  ),
+                  if (canReview) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    AppButton.outlined(
+                      text: 'Review',
+                      isFullWidth: false,
+                      onPressed: onReview ?? onTap,
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -141,6 +143,12 @@ class _TopRow extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.sm),
         StatusChip(label: item.status.label, type: item.status.chipType),
+        const SizedBox(width: AppSpacing.xs),
+        const Icon(
+          Icons.chevron_right_rounded,
+          size: 20,
+          color: AppColors.onSurfaceVariant,
+        ),
       ],
     );
   }
