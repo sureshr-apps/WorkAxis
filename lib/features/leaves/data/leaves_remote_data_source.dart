@@ -223,6 +223,7 @@ class LeavesRemoteDataSource {
       reviewerNotes: _optionalString(row, 'reviewerNotes'),
       reviewedAt: _optionalInstant(row, 'reviewedAt'),
       createdAt: _optionalInstant(row, 'createdAt'),
+      shiftStartAt: _optionalInstant(row, 'shiftStartAt'),
     );
   }
 

@@ -106,7 +106,7 @@ void main() {
     expect(find.text('Accepted'), findsWidgets);
     expect(find.text('Waiting for your answer'), findsNothing);
     // An accepted request can still be withdrawn before it starts.
-    expect(find.text('Cancel request'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
   });
 
   testWidgets('an employee declines with a note', (tester) async {
@@ -162,7 +162,7 @@ void main() {
     expect(find.text('Finish the reconciliation'), findsOneWidget);
     // Waiting on a manager: the employee may only withdraw it.
     expect(find.text('Accept'), findsNothing);
-    expect(find.text('Cancel request'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
   });
 
   testWidgets('an Org Admin requests overtime for a chosen employee', (
@@ -225,7 +225,7 @@ void main() {
 
     expect(find.text('Overtime'), findsWidgets);
     expect(find.text('Waiting for your answer'), findsOneWidget);
-    expect(find.text('Cancel request'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
 
     await tester.tap(find.text('Accept'));
     await tester.pumpAndSettle();
@@ -253,7 +253,7 @@ void main() {
     expect(find.text('Expired'), findsWidgets);
     expect(find.text('Accept'), findsNothing);
     expect(find.text('Decline'), findsNothing);
-    expect(find.text('Cancel request'), findsNothing);
+    expect(find.text('Cancel'), findsNothing);
   });
 
   testWidgets('a status filter narrows the list', (tester) async {

@@ -1,7 +1,9 @@
+import { loadScheduleSpans } from "../../attendance/attendanceStore";
+import { shiftOn } from "../../attendance/shiftWindow";
 import { denied, invalid, precondition } from "../../errors";
 import type { Actor } from "../../auth/roles";
 import type { SqlExecutor } from "../../db/executor";
-import { workDateString } from "../../time/workDate";
+import { workDateStart, workDateString } from "../../time/workDate";
 import { requireActiveBranch, requireBranchManagerContext, requireRole } from "../authz";
 import { creationKey, idempotentCreate } from "../idempotency";
 import type { OperationContext, OperationRegistry } from "../operation";
@@ -137,14 +139,44 @@ async function priorLeaveRequest(db: SqlExecutor, key: string) {
   return { fingerprint: prior.fingerprint, result: { leaveRequest } };
 }
 
+async function resolveLeaveStartAt(
+  db: SqlExecutor,
+  applicantMemberId: string,
+  startDate: string,
+): Promise<Date> {
+  const spans = await loadScheduleSpans(db, applicantMemberId, startDate);
+  const window = shiftOn(spans, startDate);
+  return window?.startAt ?? workDateStart(startDate);
+}
+
+async function withShiftStartAt(
+  db: SqlExecutor,
+  rows: LeaveRow[],
+): Promise<LeaveRow[]> {
+  return Promise.all(
+    rows.map(async (row) => {
+      if (!row.applicantMemberId || !row.startDate) return row;
+      const startAt = await resolveLeaveStartAt(
+        db,
+        row.applicantMemberId,
+        row.startDate,
+      );
+      return { ...row, shiftStartAt: startAt.toISOString() };
+    }),
+  );
+}
+
 async function loadRequest(db: SqlExecutor, id: string): Promise<LeaveRow | null> {
-  return selectOne<LeaveRow>(
+  const row = await selectOne<LeaveRow>(
     db,
     `SELECT ${LEAVE_COLUMNS}
        FROM ${LEAVE_FROM}
       WHERE r.id = $1`,
     [id],
   );
+  if (!row) return null;
+  const [enriched] = await withShiftStartAt(db, [row]);
+  return enriched;
 }
 
 function requireCustomerActor(actor: Actor): string {
@@ -201,7 +233,7 @@ async function listLeaveRequests(
     limit,
     offset,
   });
-  return { leaveRequests: rows, total };
+  return { leaveRequests: await withShiftStartAt(db, rows), total };
 }
 
 export const leavesOps: OperationRegistry = {
@@ -378,29 +410,56 @@ export const leavesOps: OperationRegistry = {
     const activeBranchId = actor.role === "branchManager"
       ? reqId(vars, "activeBranchId")
       : undefined;
-    const today = workDateString(new Date());
+    const now = new Date();
     return db.transaction(async (tx) => {
       if (activeBranchId) await requireAssignedActiveBranch(tx, actor, activeBranchId);
-      const rows = await tx.query<{ id: string }>(
-        `DELETE FROM leave_request
+      const existing = await selectOne<{
+        id: string;
+        applicantMemberId: string;
+        startDate: string;
+      }>(
+        tx,
+        `SELECT id,
+                applicant_member_id AS "applicantMemberId",
+                to_char(start_date, 'YYYY-MM-DD') AS "startDate"
+           FROM leave_request
           WHERE id = $1 AND applicant_uid = $2
             AND organization_id = $3 AND applicant_role = $4
             AND ($5::text IS NULL OR branch_id = $5)
-            AND start_date > $6::date
             AND status IN ('pending', 'approved')
-          RETURNING id`,
+          FOR UPDATE`,
         [
           id,
           actor.uid,
           organizationId,
           actor.role,
           activeBranchId ?? null,
-          today,
         ],
+      );
+      if (!existing) {
+        throw precondition(
+          "Only pending or approved leave requests before their shift start time can be deleted.",
+        );
+      }
+      const leaveStartAt = await resolveLeaveStartAt(
+        tx,
+        existing.applicantMemberId,
+        existing.startDate,
+      );
+      if (now >= leaveStartAt) {
+        throw precondition(
+          "Only pending or approved leave requests before their shift start time can be deleted.",
+        );
+      }
+      const rows = await tx.query<{ id: string }>(
+        `DELETE FROM leave_request
+          WHERE id = $1 AND status IN ('pending', 'approved')
+          RETURNING id`,
+        [id],
       );
       if (!rows[0]) {
         throw precondition(
-          "Only pending or approved leave requests starting in the future can be deleted.",
+          "Only pending or approved leave requests before their shift start time can be deleted.",
         );
       }
       return { deletedId: id };
@@ -408,17 +467,19 @@ export const leavesOps: OperationRegistry = {
   },
 
   ShortenApprovedLeaveRequest: async ({ db, actor, notifier }: OperationContext, vars) => {
-    requireRole(actor, ["employee", "branchManager", "orgAdmin"]);
+    requireRole(actor, SUBMITTERS);
     const id = reqId(vars, "id");
     const newEndDate = dateOnly(vars, "newEndDate");
     const organizationId = requireCustomerActor(actor);
-    const today = workDateString(new Date());
+    const now = new Date();
+    const today = workDateString(now);
 
     const updated = await db.transaction(async (tx) => {
       const existing = await selectOne<{
         status: string;
         organizationId: string;
         branchId: string;
+        applicantMemberId: string;
         applicantUid: string;
         applicantName: string;
         applicantRole: string;
@@ -429,6 +490,7 @@ export const leavesOps: OperationRegistry = {
         `SELECT status,
                 organization_id AS "organizationId",
                 branch_id AS "branchId",
+                applicant_member_id AS "applicantMemberId",
                 applicant_uid AS "applicantUid",
                 applicant_name AS "applicantName",
                 applicant_role AS "applicantRole",
@@ -440,10 +502,30 @@ export const leavesOps: OperationRegistry = {
       if (!existing || existing.organizationId !== organizationId) {
         throw denied("Leave request not found or access denied.");
       }
+      if (existing.applicantUid !== actor.uid) {
+        throw denied("You can only shorten your own leave.");
+      }
+      if (actor.role === "branchManager") {
+        const activeBranchId = reqId(vars, "activeBranchId");
+        await requireAssignedActiveBranch(tx, actor, activeBranchId);
+        if (existing.branchId !== activeBranchId) {
+          throw denied("Switch to the leave branch to shorten this request.");
+        }
+      }
       if (existing.status !== "approved") {
         throw precondition("Only approved leave requests can be shortened.");
       }
-      const yesterday = workDateString(new Date(Date.now() - 86_400_000));
+      const leaveStartAt = await resolveLeaveStartAt(
+        tx,
+        existing.applicantMemberId,
+        existing.startDate,
+      );
+      if (now < leaveStartAt) {
+        throw precondition(
+          "You can only end a leave early after its shift start time.",
+        );
+      }
+      const yesterday = workDateString(new Date(now.getTime() - 86_400_000));
       if (existing.endDate < today) {
         throw precondition("This leave has already ended.");
       }
@@ -456,21 +538,6 @@ export const leavesOps: OperationRegistry = {
         throw invalid("Past leave days cannot be removed.");
       }
 
-      const isSelf = existing.applicantUid === actor.uid;
-      if (actor.role === "employee" && !isSelf) {
-        throw denied("You can only shorten your own leave.");
-      }
-      if (actor.role === "branchManager") {
-        const activeBranchId = reqId(vars, "activeBranchId");
-        await requireAssignedActiveBranch(tx, actor, activeBranchId);
-        if (existing.branchId !== activeBranchId) {
-          throw denied("Switch to the leave branch to shorten this request.");
-        }
-        if (!isSelf && existing.applicantRole !== "employee") {
-          throw denied("Branch Managers can only update employee leave in their branch.");
-        }
-      }
-
       await tx.query(
         `UPDATE leave_request
             SET end_date = $2::date, updated_at = now()
@@ -481,31 +548,21 @@ export const leavesOps: OperationRegistry = {
       if (!leaveRequest) throw denied("Leave request could not be loaded.");
       return {
         leaveRequest,
-        isSelf,
         branchId: existing.branchId,
-        applicantUid: existing.applicantUid,
         applicantName: existing.applicantName,
         applicantRole: existing.applicantRole,
       };
     });
 
-    if (updated.isSelf) {
-      await pushTo(
-        { db, notifier },
-        () =>
-          managersOf(db, organizationId, updated.branchId, {
-            adminsOnly: updated.applicantRole === "branchManager",
-            excludeUid: actor.uid,
-          }),
-        msg.leaveShortened(updated.applicantName, newEndDate),
-      );
-    } else {
-      await pushTo(
-        { db, notifier },
-        () => recipientFor(db, updated.applicantUid),
-        msg.leaveShortened(updated.applicantName, newEndDate),
-      );
-    }
+    await pushTo(
+      { db, notifier },
+      () =>
+        managersOf(db, organizationId, updated.branchId, {
+          adminsOnly: updated.applicantRole === "branchManager",
+          excludeUid: actor.uid,
+        }),
+      msg.leaveShortened(updated.applicantName, newEndDate),
+    );
     return { leaveRequest: updated.leaveRequest };
   },
 };

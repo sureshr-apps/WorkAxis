@@ -420,22 +420,21 @@ class _LeavesScreenState extends State<LeavesScreen> {
                     final isOwn = request.applicantUid == access.user.id;
                     final ownPending =
                         isOwn && request.status == LeaveStatus.pending;
+                    final now = systemNow();
                     final today = BusinessTime.today(systemNow);
-                    final ownFutureDeletable =
-                        isOwn &&
-                        (request.status == LeaveStatus.pending ||
-                            request.status == LeaveStatus.approved) &&
-                        DateTime(
-                          request.startDate.year,
-                          request.startDate.month,
-                          request.startDate.day,
-                        ).isAfter(today) &&
-                        (!isManager || request.branchId == _currentBranchId);
                     final start = DateTime(
                       request.startDate.year,
                       request.startDate.month,
                       request.startDate.day,
                     );
+                    final effectiveStartAt =
+                        request.shiftStartAt?.toLocal() ?? start;
+                    final ownFutureDeletable =
+                        isOwn &&
+                        (request.status == LeaveStatus.pending ||
+                            request.status == LeaveStatus.approved) &&
+                        now.isBefore(effectiveStartAt) &&
+                        (!isManager || request.branchId == _currentBranchId);
                     final end = DateTime(
                       request.endDate.year,
                       request.endDate.month,
@@ -449,14 +448,11 @@ class _LeavesScreenState extends State<LeavesScreen> {
                       const Duration(days: 1),
                     );
                     final canShorten =
+                        isOwn &&
                         request.status == LeaveStatus.approved &&
+                        !now.isBefore(effectiveStartAt) &&
                         !lastSelectable.isBefore(firstSelectable) &&
                         !end.isBefore(today) &&
-                        (isOwn ||
-                            role == UserRole.orgAdmin ||
-                            (isManager &&
-                                request.applicantRole == UserRole.employee &&
-                                request.branchId == _currentBranchId)) &&
                         (!isManager || request.branchId == _currentBranchId);
                     final canReview =
                         request.status == LeaveStatus.pending &&

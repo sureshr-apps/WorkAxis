@@ -57,6 +57,7 @@ class LeaveRequest {
     this.reviewerNotes,
     this.reviewedAt,
     this.createdAt,
+    this.shiftStartAt,
   });
 
   final String id;
@@ -81,6 +82,7 @@ class LeaveRequest {
   final String? reviewerNotes;
   final DateTime? reviewedAt;
   final DateTime? createdAt;
+  final DateTime? shiftStartAt;
 
   int get inclusiveDays => endDate.difference(startDate).inDays + 1;
 
@@ -99,6 +101,7 @@ class LeaveRequest {
     String? reviewerName,
     String? reviewerNotes,
     DateTime? reviewedAt,
+    DateTime? shiftStartAt,
   }) => LeaveRequest(
     id: id,
     organizationId: organizationId,
@@ -120,5 +123,6 @@ class LeaveRequest {
     reviewerNotes: reviewerNotes ?? this.reviewerNotes,
     reviewedAt: reviewedAt ?? this.reviewedAt,
     createdAt: createdAt,
+    shiftStartAt: shiftStartAt ?? this.shiftStartAt,
   );
 }

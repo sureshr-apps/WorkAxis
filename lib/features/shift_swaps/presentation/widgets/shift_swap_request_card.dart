@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:workaxis/app/theme/app_colors.dart';
+import 'package:workaxis/app/theme/app_shadows.dart';
 import 'package:workaxis/app/theme/app_spacing.dart';
 import 'package:workaxis/app/theme/app_typography.dart';
-import 'package:workaxis/core/widgets/app_button.dart';
+import 'package:workaxis/core/widgets/account_card/account_card_actions.dart';
 import 'package:workaxis/core/widgets/status_chip.dart';
 import 'package:workaxis/features/authentication/domain/models/user_role.dart';
 import 'package:workaxis/features/shift_swaps/domain/models/shift_swap_request.dart';
-import 'package:workaxis/shared/widgets/dashboard_surface_card.dart';
 
 class ShiftSwapRequestCard extends StatelessWidget {
   const ShiftSwapRequestCard({
@@ -46,100 +46,136 @@ class ShiftSwapRequestCard extends StatelessWidget {
         !isPeer &&
         onManagerReview != null;
 
-    return DashboardSurfaceCard(
+    final actions = [
+      if (canPeerRespond) ...[
+        AccountCardAction(
+          label: 'Accept',
+          icon: Icons.check_rounded,
+          color: AppColors.kpiPositive,
+          onPressed: isBusy ? null : () => onPeerRespond!(true),
+        ),
+        AccountCardAction(
+          label: 'Decline',
+          icon: Icons.close_rounded,
+          color: AppColors.statusUrgentText,
+          onPressed: isBusy ? null : () => onPeerRespond!(false),
+        ),
+      ],
+      if (canManagerReview) ...[
+        AccountCardAction(
+          label: 'Approve',
+          icon: Icons.check_rounded,
+          color: AppColors.kpiPositive,
+          onPressed: isBusy ? null : () => onManagerReview!(true),
+        ),
+        AccountCardAction(
+          label: 'Reject',
+          icon: Icons.close_rounded,
+          color: AppColors.statusUrgentText,
+          onPressed: isBusy ? null : () => onManagerReview!(false),
+        ),
+      ],
+      if (canCancel)
+        AccountCardAction(
+          label: 'Cancel',
+          icon: Icons.delete_outline,
+          color: AppColors.statusUrgentText,
+          onPressed: isBusy ? null : onCancel,
+        ),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.outlineSubtle),
+        boxShadow: AppShadows.card,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.swap_horiz, size: 20, color: AppColors.primary),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  request.workDate,
-                  style: AppTypography.titleMedium.copyWith(
-                    fontWeight: FontWeight.w600,
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.swap_horiz,
+                      size: 20,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        request.workDate,
+                        style: AppTypography.titleMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    StatusChip(
+                      label: request.status.label,
+                      type: _statusType(request.status),
+                      width: null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ParticipantRow(
+                  name: request.requesterName,
+                  branchName: request.requesterBranchName,
+                  shiftHours: request.requesterShiftHours,
+                  tag: isRequester ? 'You' : 'Requested by',
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  child: Icon(
+                    Icons.swap_vert,
+                    size: 16,
+                    color: AppColors.onSurfaceVariant,
                   ),
                 ),
-              ),
-              StatusChip(
-                label: request.status.label,
-                type: _statusType(request.status),
-                width: null,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _ParticipantRow(
-            name: request.requesterName,
-            branchName: request.requesterBranchName,
-            shiftHours: request.requesterShiftHours,
-            tag: isRequester ? 'You' : 'Requested by',
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.xxs),
-            child: Icon(
-              Icons.swap_vert,
-              size: 16,
-              color: AppColors.onSurfaceVariant,
-            ),
-          ),
-          _ParticipantRow(
-            name: request.peerName,
-            branchName: request.peerBranchName,
-            shiftHours: request.peerShiftHours,
-            tag: isPeer ? 'You' : 'Swap with',
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            request.reason,
-            style: AppTypography.bodySmall.copyWith(
-              color: AppColors.onSurfaceVariant,
-            ),
-          ),
-          if (request.managerName != null &&
-              request.managerResponseNote != null &&
-              request.managerResponseNote!.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Manager note (${request.managerName}): ${request.managerResponseNote}',
-              style: AppTypography.bodySmall.copyWith(
-                color: AppColors.onSurfaceVariant,
-              ),
-            ),
-          ],
-          if (canPeerRespond || canManagerReview || canCancel) ...[
-            const SizedBox(height: AppSpacing.md),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              children: [
-                if (canPeerRespond) ...[
-                  AppButton.primary(
-                    text: 'Accept',
-                    onPressed: isBusy ? null : () => onPeerRespond!(true),
+                _ParticipantRow(
+                  name: request.peerName,
+                  branchName: request.peerBranchName,
+                  shiftHours: request.peerShiftHours,
+                  tag: isPeer ? 'You' : 'Swap with',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  request.reason,
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.onSurfaceVariant,
                   ),
-                  AppButton.outlined(
-                    text: 'Decline',
-                    onPressed: isBusy ? null : () => onPeerRespond!(false),
+                ),
+                if (request.managerName != null &&
+                    request.managerResponseNote != null &&
+                    request.managerResponseNote!.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Manager note (${request.managerName}): ${request.managerResponseNote}',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
                   ),
                 ],
-                if (canManagerReview) ...[
-                  AppButton.primary(
-                    text: 'Approve',
-                    onPressed: isBusy ? null : () => onManagerReview!(true),
-                  ),
-                  AppButton.outlined(
-                    text: 'Reject',
-                    onPressed: isBusy ? null : () => onManagerReview!(false),
-                  ),
-                ],
-                if (canCancel)
-                  AppButton.outlined(
-                    text: 'Cancel',
-                    onPressed: isBusy ? null : onCancel,
-                  ),
               ],
+            ),
+          ),
+          if (actions.isNotEmpty) ...[
+            const Divider(
+              height: 1,
+              thickness: 1,
+              color: AppColors.outlineSubtle,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              child: AccountCardActions(actions: actions),
             ),
           ],
         ],

@@ -175,6 +175,14 @@ class LeaveScope {
     return branch;
   }
 
+  DateTime effectiveStartAt(LeaveRequest request) =>
+      request.shiftStartAt?.toLocal() ??
+      DateTime(
+        request.startDate.year,
+        request.startDate.month,
+        request.startDate.day,
+      );
+
   void assertCanDeleteFuture(
     UserAccessContext access,
     LeaveRequest request, {
@@ -196,15 +204,10 @@ class LeaveScope {
         'Switch to the request branch to delete this leave.',
       );
     }
-    final start = DateTime(
-      request.startDate.year,
-      request.startDate.month,
-      request.startDate.day,
-    );
-    final currentDay = DateTime(today.year, today.month, today.day);
-    if (!start.isAfter(currentDay) || request.status == LeaveStatus.rejected) {
+    if (!today.isBefore(effectiveStartAt(request)) ||
+        request.status == LeaveStatus.rejected) {
       throw const AccessDeniedException(
-        'Only pending or approved leave starting in the future can be deleted.',
+        'Only pending or approved leave before its shift start time can be deleted.',
       );
     }
   }
@@ -216,43 +219,27 @@ class LeaveScope {
     required DateTime newEndDate,
     required DateTime today,
   }) {
+    assertApplicant(access);
     final organizationId = _requireOrganization(access);
-    if (request.organizationId != organizationId) {
-      throw const AccessDeniedException(
-        'Leave request belongs to another organization.',
-      );
+    if (request.organizationId != organizationId ||
+        request.applicantUid != access.user.id ||
+        request.applicantRole != access.user.role) {
+      throw const AccessDeniedException('You can only shorten your own leave.');
     }
-    final isSelf = request.applicantUid == access.user.id;
-    switch (access.user.role) {
-      case UserRole.employee:
-        if (!isSelf) {
-          throw const AccessDeniedException(
-            'You can only shorten your own leave.',
-          );
-        }
-      case UserRole.branchManager:
-        final branchId = activeBranchId ?? access.activeBranch?.branchId;
-        if (branchId != request.branchId) {
-          throw const BranchAuthorizationException(
-            'Switch to the request branch to shorten this leave.',
-          );
-        }
-        if (!isSelf && request.applicantRole != UserRole.employee) {
-          throw const AccessDeniedException(
-            'Branch Managers can only update employee leave in their branch.',
-          );
-        }
-      case UserRole.orgAdmin:
-        _assigned(access, request.branchId);
-      case UserRole.platformOwner:
-      case UserRole.platformAdmin:
-        throw const AccessDeniedException(
-          'Platform users do not manage customer leaves.',
-        );
+    if (access.user.role == UserRole.branchManager &&
+        (activeBranchId ?? access.activeBranch?.branchId) != request.branchId) {
+      throw const BranchAuthorizationException(
+        'Switch to the request branch to shorten this leave.',
+      );
     }
     if (request.status != LeaveStatus.approved) {
       throw const AccessDeniedException(
         'Only approved leave requests can be shortened.',
+      );
+    }
+    if (today.isBefore(effectiveStartAt(request))) {
+      throw const AccessDeniedException(
+        'You can only end a leave early after its shift start time.',
       );
     }
     final start = DateTime(
